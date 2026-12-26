@@ -1,0 +1,60 @@
+<resources>
+    <string name="app_name">QuestBridge</string>
+    <string name="tagline_spatial_launcher">Meta Quest 3 2D 空间兼容启动器</string>
+
+    <!-- Navigation -->
+    <string name="nav_apps">应用面板</string>
+    <string name="nav_profiles">兼容档案</string>
+    <string name="nav_engine">提权引擎</string>
+    <string name="nav_diagnostics">诊断中心</string>
+
+    <!-- Status & Engine -->
+    <string name="status_shizuku_ready">Shizuku UID 2000 已就绪</string>
+    <string name="status_shizuku_unauthorized">Shizuku 待授权</string>
+    <string name="status_shizuku_not_running">Shizuku 未激活（方案一兜底）</string>
+    <string name="status_shizuku_not_installed">未检测到 Shizuku（方案一兜底）</string>
+    <string name="action_authorize_shizuku">请求 Shizuku 授权</string>
+    <string name="action_refresh_engine">重新检测引擎</string>
+    <string name="action_reset_dpi">一键恢复默认 DPI</string>
+    <string name="action_copy_adb">复制 ADB 命令</string>
+    <string name="action_launch_wrapped">封装启动</string>
+    <string name="action_configure_profile">兼容配置</string>
+    <string name="action_force_stop">强退进程</string>
+    <string name="action_back_to_launcher">回到启动器</string>
+
+    <!-- Search & Filters -->
+    <string name="search_apps_placeholder">搜索已侧载应用或包名…</string>
+    <string name="filter_all">全部应用</string>
+    <string name="filter_matched">已匹配规则</string>
+    <string name="filter_gms">GMS 专项</string>
+    <string name="filter_favorites">置顶常用</string>
+
+    <!-- Active Session Banner -->
+    <string name="session_active_title">当前托管会话</string>
+    <string name="session_no_active">无活动会话</string>
+
+    <!-- Profile Editor -->
+    <string name="profile_editor_title">应用兼容档案配置</string>
+    <string name="profile_strategy_label">兼容路由通道</string>
+    <string name="profile_aspect_label">2D 空间窗口比例</string>
+    <string name="profile_dpi_label">单包专属 DPI 覆盖</string>
+    <string name="profile_keep_alive">待机桶保活（防失焦秒杀）</string>
+    <string name="profile_auto_permissions">启动前静默预授关键权限</string>
+    <string name="profile_control_notification">挂载会话控制通知栏（防全屏死锁）</string>
+    <string name="profile_freeform_mode">强制自由窗口模式（WindowingMode 5）</string>
+    <string name="profile_save">保存并应用档案</string>
+    <string name="profile_reset_default">恢复预设策略</string>
+
+    <!-- Notifications -->
+    <string name="notif_channel_session_name">QuestBridge 会话守护</string>
+    <string name="notif_channel_session_desc">在启动目标应用时提供快速返回启动器、恢复 DPI 与强退控制</string>
+    <string name="notif_session_title">QuestBridge 正在托管 %1$s</string>
+    <string name="notif_session_body">策略：%1$s · DPI：%2$s</string>
+
+    <!-- Content descriptions -->
+    <string name="cd_hero_banner">QuestBridge 2D 空间面板视觉横幅</string>
+    <string name="cd_app_icon">%1$s 应用图标</string>
+    <string name="cd_clear_search">清除搜索</string>
+    <string name="cd_favorite_toggle">切换置顶收藏</string>
+    <string name="cd_close_sheet">关闭配置面板</string>
+</resources>

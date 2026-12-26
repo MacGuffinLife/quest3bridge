@@ -1,0 +1,6 @@
+{
+  "name": "QuestBridge",
+  "description": "Meta Quest 3 Android app compatibility launcher with 2D panel windowing, per-app DPI & compatibility profiles, and Shizuku UID 2000 privilege bridge.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
