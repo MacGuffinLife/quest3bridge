@@ -338,6 +338,7 @@ fun QuestBridgeApp(viewModel: LauncherViewModel) {
                                             onRefreshStatus = viewModel::refreshEnvironment,
                                             onOpenShizuku = viewModel::openShizukuApp,
                                             onResetDpi = viewModel::resetDisplayDpi,
+                                            onCaptureCrashLogs = viewModel::captureCrashLogs,
                                             onCopyCommand = copyToClipboard,
                                         )
 
@@ -382,6 +383,9 @@ fun QuestBridgeApp(viewModel: LauncherViewModel) {
             onSave = viewModel::saveProfile,
             onResetDefault = {
                 viewModel.resetProfile(editingTarget.app.packageName, editingTarget.app.label)
+            },
+            onCleanLaunchNow = { mode ->
+                viewModel.launchWithCleanOverride(editingTarget, mode)
             },
             onCopyAdbScript = { script -> copyToClipboard("ADB 启动脚本", script) },
         )

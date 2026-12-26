@@ -12,12 +12,43 @@ data class BuiltInRuleTemplate(
     val forceFreeformWindow: Boolean,
     val autoGrantPermissions: Boolean,
     val preGrantPermissions: List<String>,
+    val preLaunchCleanMode: PreLaunchCleanMode = PreLaunchCleanMode.FORCE_STOP_COLD,
     val notes: String,
 )
 
 object BuiltInCompatRules {
 
     val allTemplates: List<BuiltInRuleTemplate> = listOf(
+        BuiltInRuleTemplate(
+            packagePrefix = "com.phoenix.read",
+            categoryName = "红果短剧（字节短剧）",
+            displayHint = "红果短剧",
+            painPoint = "二次启动打不开/闪退，仅清除存储空间后才能打开；竖屏视频与热更新缓存冲突",
+            strategy = CompatStrategy.PRIVILEGED_SHIZUKU,
+            aspectPreset = AspectPreset.PORTRAIT_9_16,
+            customDpi = 320,
+            enableKeepAlive = true,
+            forceFreeformWindow = false,
+            autoGrantPermissions = false,
+            preGrantPermissions = emptyList(),
+            preLaunchCleanMode = PreLaunchCleanMode.CLEAR_CACHE_ONLY,
+            notes = "关闭强制自由窗口，启动前先强停并尝试仅清缓存（保登录）；若二次仍打不开，请点配置切换「清存储冷启动（pm clear）」一键自动重置启动",
+        ),
+        BuiltInRuleTemplate(
+            packagePrefix = "com.dragon.read",
+            categoryName = "番茄免费小说（字节系）",
+            displayHint = "番茄小说",
+            painPoint = "二次冷启动缓存/进程状态冲突、竖屏拉伸",
+            strategy = CompatStrategy.PRIVILEGED_SHIZUKU,
+            aspectPreset = AspectPreset.PORTRAIT_9_16,
+            customDpi = 320,
+            enableKeepAlive = true,
+            forceFreeformWindow = false,
+            autoGrantPermissions = false,
+            preGrantPermissions = emptyList(),
+            preLaunchCleanMode = PreLaunchCleanMode.CLEAR_CACHE_ONLY,
+            notes = "无损通道：关闭强制自由窗口 + 仅清缓存冷启动 + 320 DPI",
+        ),
         BuiltInRuleTemplate(
             packagePrefix = "com.tencent.mm",
             categoryName = "微信（手机版）",
@@ -30,6 +61,7 @@ object BuiltInCompatRules {
             forceFreeformWindow = true,
             autoGrantPermissions = true,
             preGrantPermissions = listOf("android.permission.CAMERA", "android.permission.RECORD_AUDIO"),
+            preLaunchCleanMode = PreLaunchCleanMode.NONE,
             notes = "无损通道锁定：9:16 自由窗口 + 320 DPI + 待机桶保活，不修改原包签名",
         ),
         BuiltInRuleTemplate(
@@ -44,6 +76,7 @@ object BuiltInCompatRules {
             forceFreeformWindow = true,
             autoGrantPermissions = true,
             preGrantPermissions = listOf("android.permission.CAMERA", "android.permission.RECORD_AUDIO"),
+            preLaunchCleanMode = PreLaunchCleanMode.NONE,
             notes = "无损通道：9:16 自由窗口 + 待机桶保活",
         ),
         BuiltInRuleTemplate(
@@ -58,6 +91,7 @@ object BuiltInCompatRules {
             forceFreeformWindow = true,
             autoGrantPermissions = false,
             preGrantPermissions = emptyList(),
+            preLaunchCleanMode = PreLaunchCleanMode.FORCE_STOP_COLD,
             notes = "无损通道：16:9 巨幕锁定 + 280 DPI + 会话守护快捷退出",
         ),
         BuiltInRuleTemplate(
@@ -72,6 +106,7 @@ object BuiltInCompatRules {
             forceFreeformWindow = true,
             autoGrantPermissions = true,
             preGrantPermissions = listOf("android.permission.CAMERA"),
+            preLaunchCleanMode = PreLaunchCleanMode.FORCE_STOP_COLD,
             notes = "无损通道：9:16 自由窗口 + 320 DPI 覆盖 + 启动前权限预授",
         ),
         BuiltInRuleTemplate(
@@ -86,6 +121,7 @@ object BuiltInCompatRules {
             forceFreeformWindow = true,
             autoGrantPermissions = true,
             preGrantPermissions = listOf("MANAGE_EXTERNAL_STORAGE"),
+            preLaunchCleanMode = PreLaunchCleanMode.NONE,
             notes = "无损通道：4:3 宽幅办公 + appops 文件权限预授 + 后台保活",
         ),
         BuiltInRuleTemplate(
@@ -100,6 +136,7 @@ object BuiltInCompatRules {
             forceFreeformWindow = true,
             autoGrantPermissions = true,
             preGrantPermissions = listOf("MANAGE_EXTERNAL_STORAGE", "android.permission.CAMERA"),
+            preLaunchCleanMode = PreLaunchCleanMode.NONE,
             notes = "无损通道：4:3 办公面板 + 待机桶保活 + 权限预授",
         ),
         BuiltInRuleTemplate(
@@ -114,6 +151,7 @@ object BuiltInCompatRules {
             forceFreeformWindow = true,
             autoGrantPermissions = true,
             preGrantPermissions = listOf("MANAGE_EXTERNAL_STORAGE", "android.permission.CAMERA"),
+            preLaunchCleanMode = PreLaunchCleanMode.NONE,
             notes = "无损通道：4:3 办公面板 + 待机桶保活",
         ),
         BuiltInRuleTemplate(
@@ -128,6 +166,7 @@ object BuiltInCompatRules {
             forceFreeformWindow = false,
             autoGrantPermissions = false,
             preGrantPermissions = emptyList(),
+            preLaunchCleanMode = PreLaunchCleanMode.NONE,
             notes = "严格无损：16:9 横屏锁定 + 会话控制快捷强退，严禁任何注入",
         ),
         BuiltInRuleTemplate(
@@ -142,6 +181,7 @@ object BuiltInCompatRules {
             forceFreeformWindow = false,
             autoGrantPermissions = false,
             preGrantPermissions = emptyList(),
+            preLaunchCleanMode = PreLaunchCleanMode.NONE,
             notes = "严格无损通道：16:9 横屏 + 会话守护强退",
         ),
         BuiltInRuleTemplate(
@@ -156,6 +196,7 @@ object BuiltInCompatRules {
             forceFreeformWindow = true,
             autoGrantPermissions = false,
             preGrantPermissions = emptyList(),
+            preLaunchCleanMode = PreLaunchCleanMode.FORCE_STOP_COLD,
             notes = "专项通道：推荐搭配 microG Services / 兼容版本并在 16:9 巨幕模式播放",
         ),
         BuiltInRuleTemplate(
@@ -170,6 +211,7 @@ object BuiltInCompatRules {
             forceFreeformWindow = true,
             autoGrantPermissions = false,
             preGrantPermissions = emptyList(),
+            preLaunchCleanMode = PreLaunchCleanMode.FORCE_STOP_COLD,
             notes = "专项通道：需先安装 microG Companion 或降级使用新版 Web 壳",
         ),
     )
@@ -210,6 +252,7 @@ object BuiltInCompatRules {
                 forceFreeformWindow = matched.forceFreeformWindow,
                 autoGrantPermissions = matched.autoGrantPermissions,
                 preGrantPermissions = matched.preGrantPermissions.joinToString(","),
+                preLaunchCleanModeName = matched.preLaunchCleanMode.name,
                 ruleTag = matched.categoryName,
                 notes = matched.notes,
             )
@@ -225,8 +268,9 @@ object BuiltInCompatRules {
                 forceFreeformWindow = true,
                 autoGrantPermissions = false,
                 preGrantPermissions = "",
+                preLaunchCleanModeName = PreLaunchCleanMode.FORCE_STOP_COLD.name,
                 ruleTag = "通用无损",
-                notes = "默认走无损自由窗口通道，若遇画面比例或字体异常可调整专属 DPI",
+                notes = "默认走无损冷启动通道，若二次打不开可在配置中开启「清缓存/清存储冷启动」",
             )
         }
     }

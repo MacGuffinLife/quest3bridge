@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -54,6 +55,7 @@ fun ShizukuEngineScreen(
     onRefreshStatus: () -> Unit,
     onOpenShizuku: () -> Unit,
     onResetDpi: () -> Unit,
+    onCaptureCrashLogs: () -> Unit,
     onCopyCommand: (String, String) -> Unit,
 ) {
     val isReady = state.shizukuState == ShizukuEngineState.READY
@@ -189,6 +191,27 @@ fun ShizukuEngineScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("重置 DPI")
                         }
+                    }
+
+                    OutlinedButton(
+                        onClick = onCaptureCrashLogs,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("capture_crash_logs_button"),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("捕获最近闪退日志（定位红果短剧等二次打不开原因）")
+                    }
+
+                    val crashDump = state.lastCrashDump
+                    if (!crashDump.isNullOrBlank()) {
+                        AdbCommandCopyBox(
+                            title = "最近一次系统崩溃缓冲区日志（点击右侧复制）",
+                            command = crashDump.take(1200),
+                            onCopy = { onCopyCommand("闪退日志", crashDump) },
+                        )
                     }
                 }
             }

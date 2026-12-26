@@ -54,10 +54,23 @@ class ShizukuUserService : IShizukuShellService.Stub {
         val opRegex = Regex("^[A-Z0-9_]+$")
 
         return when (args[0]) {
-            "pm" -> args.size == 4 &&
-                args[1] == "grant" &&
-                pkgRegex.matches(args[2]) &&
-                permRegex.matches(args[3])
+            "pm" -> when {
+                args.size == 4 &&
+                    args[1] == "grant" &&
+                    pkgRegex.matches(args[2]) &&
+                    permRegex.matches(args[3]) -> true
+
+                args.size == 3 &&
+                    args[1] == "clear" &&
+                    pkgRegex.matches(args[2]) -> true
+
+                args.size == 4 &&
+                    args[1] == "clear" &&
+                    args[2] == "--cache-only" &&
+                    pkgRegex.matches(args[3]) -> true
+
+                else -> false
+            }
 
             "appops" -> args.size == 5 &&
                 args[1] == "set" &&
@@ -84,6 +97,12 @@ class ShizukuUserService : IShizukuShellService.Stub {
                     args[1] == "force-stop" &&
                     pkgRegex.matches(args[2]) -> true
 
+                args.size == 5 &&
+                    args[1] == "start" &&
+                    args[2] == "-S" &&
+                    args[3] == "-n" &&
+                    componentRegex.matches(args[4]) -> true
+
                 args.size == 6 &&
                     args[1] == "start" &&
                     args[2] == "--windowingMode" &&
@@ -91,8 +110,23 @@ class ShizukuUserService : IShizukuShellService.Stub {
                     args[4] == "-n" &&
                     componentRegex.matches(args[5]) -> true
 
+                args.size == 7 &&
+                    args[1] == "start" &&
+                    args[2] == "-S" &&
+                    args[3] == "--windowingMode" &&
+                    args[4] in setOf("1", "5") &&
+                    args[5] == "-n" &&
+                    componentRegex.matches(args[6]) -> true
+
                 else -> false
             }
+
+            "logcat" -> args.size == 6 &&
+                args[1] == "-d" &&
+                args[2] == "-b" &&
+                args[3] == "crash" &&
+                args[4] == "-t" &&
+                args[5] == "60"
 
             else -> false
         }

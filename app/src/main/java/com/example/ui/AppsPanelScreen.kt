@@ -654,11 +654,19 @@ private fun HorizonSpatialAppTile(
                     bg = Color(0x26FFFFFF),
                     fg = MaterialTheme.colorScheme.onSurface,
                 )
-                SmallSpecBadge(
-                    text = if (profile.customDpi > 0) "${profile.customDpi}dpi" else "默认",
-                    bg = Color(0x1AFFFFFF),
-                    fg = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (profile.preLaunchCleanMode.shortBadge.isNotEmpty()) {
+                    SmallSpecBadge(
+                        text = profile.preLaunchCleanMode.shortBadge,
+                        bg = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
+                        fg = MaterialTheme.colorScheme.secondary,
+                    )
+                } else {
+                    SmallSpecBadge(
+                        text = if (profile.customDpi > 0) "${profile.customDpi}dpi" else "默认",
+                        bg = Color(0x1AFFFFFF),
+                        fg = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             // Bottom Horizon Action Row

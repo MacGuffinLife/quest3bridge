@@ -18,7 +18,7 @@ enum class CompatStrategy(
     PRIVILEGED_SHIZUKU(
         displayName = "方案二 · Shizuku 提权无损",
         shortBadge = "UID2000 无损",
-        description = "通过 Shizuku UID 2000 预授权限、自由窗口、单包 DPI 覆盖与待机桶保活，未激活自动降级方案一",
+        description = "通过 Shizuku UID 2000 预授权限、冷启动清理、自由窗口、单包 DPI 与保活，未激活自动降级方案一",
         isLossless = true,
     ),
     GMS_MICROG_GUIDE(
@@ -42,6 +42,33 @@ enum class AspectPreset(
     FREEFORM_AUTO("自适应自由", "AUTO", 1080, 680),
 }
 
+enum class PreLaunchCleanMode(
+    val label: String,
+    val shortBadge: String,
+    val description: String,
+) {
+    NONE(
+        label = "常规启动",
+        shortBadge = "",
+        description = "保留现有进程与缓存直接拉起",
+    ),
+    FORCE_STOP_COLD(
+        label = "强停冷启动",
+        shortBadge = "冷启动",
+        description = "启动前自动 am force-stop 重建任务栈，解决 Quest 3 切后台后二次打不开",
+    ),
+    CLEAR_CACHE_ONLY(
+        label = "清缓存冷启动（保登录）",
+        shortBadge = "清缓存",
+        description = "启动前强停并执行 pm clear --cache-only，清理损坏的 WebView/开屏/着色器缓存，尽量保留账号",
+    ),
+    CLEAR_ALL_DATA(
+        label = "清存储冷启动（必开）",
+        shortBadge = "清存储",
+        description = "启动前自动执行 pm clear 重置应用存储，专治红果短剧等仅清存储后可打开的顽固应用（需重新登录）",
+    ),
+}
+
 @Entity(tableName = "app_compat_profiles")
 data class AppCompatProfile(
     @PrimaryKey val packageName: String,
@@ -54,6 +81,7 @@ data class AppCompatProfile(
     val forceFreeformWindow: Boolean = true,
     val autoGrantPermissions: Boolean = false,
     val preGrantPermissions: String = "",
+    val preLaunchCleanModeName: String = PreLaunchCleanMode.FORCE_STOP_COLD.name,
     val isFavorite: Boolean = false,
     val ruleTag: String = "自定义",
     val notes: String = "",
@@ -66,6 +94,10 @@ data class AppCompatProfile(
     val aspectPreset: AspectPreset
         get() = AspectPreset.entries.firstOrNull { it.name == aspectPresetName }
             ?: AspectPreset.FREEFORM_AUTO
+
+    val preLaunchCleanMode: PreLaunchCleanMode
+        get() = PreLaunchCleanMode.entries.firstOrNull { it.name == preLaunchCleanModeName }
+            ?: PreLaunchCleanMode.FORCE_STOP_COLD
 
     val permissionList: List<String>
         get() = preGrantPermissions

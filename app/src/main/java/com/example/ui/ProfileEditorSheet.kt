@@ -17,10 +17,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -49,6 +51,9 @@ import com.example.R
 import com.example.data.AppCompatProfile
 import com.example.data.AspectPreset
 import com.example.data.CompatStrategy
+import com.example.data.PreLaunchCleanMode
+import com.example.ui.theme.AmberContainer
+import com.example.ui.theme.AmberGms
 import kotlin.math.roundToInt
 
 private val whitelistedPermOptions = listOf(
@@ -68,6 +73,7 @@ fun ProfileEditorSheet(
     onDismiss: () -> Unit,
     onSave: (AppCompatProfile) -> Unit,
     onResetDefault: () -> Unit,
+    onCleanLaunchNow: (PreLaunchCleanMode) -> Unit,
     onCopyAdbScript: (String) -> Unit,
 ) {
     val initial = item.profile
@@ -75,6 +81,7 @@ fun ProfileEditorSheet(
 
     var selectedStrategy by remember(initial) { mutableStateOf(initial.strategy) }
     var selectedAspect by remember(initial) { mutableStateOf(initial.aspectPreset) }
+    var selectedCleanMode by remember(initial) { mutableStateOf(initial.preLaunchCleanMode) }
     var customDpi by remember(initial) { mutableIntStateOf(initial.customDpi) }
     var enableKeepAlive by remember(initial) { mutableStateOf(initial.enableKeepAlive) }
     var forceFreeform by remember(initial) { mutableStateOf(initial.forceFreeformWindow) }
@@ -123,6 +130,64 @@ fun ProfileEditorSheet(
                         contentDescription = stringResource(R.string.cd_close_sheet),
                         modifier = Modifier.size(22.dp),
                     )
+                }
+            }
+
+            // 0. Pre-Launch Recovery / Clean Mode (Dedicated Fix for Second-Launch Failures like 红果短剧)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "启动前防闪退清理（专治二次打不开 / 仅清存储可开）",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = AmberGms,
+                )
+                PreLaunchCleanMode.entries.forEach { mode ->
+                    val selected = selectedCleanMode == mode
+                    Surface(
+                        onClick = { selectedCleanMode = mode },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainer
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("clean_mode_${mode.name.lowercase()}"),
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (selected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = mode.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                // Instant One-Tap Clean Storage & Launch Action
+                Button(
+                    onClick = { onCleanLaunchNow(PreLaunchCleanMode.CLEAR_ALL_DATA) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("clean_storage_launch_now_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AmberContainer,
+                        contentColor = AmberGms,
+                    ),
+                ) {
+                    Icon(Icons.Rounded.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("立即清除存储并冷启动（红果短剧等顽固 App 一键急救）")
                 }
             }
 
@@ -315,6 +380,7 @@ fun ProfileEditorSheet(
                             initial.copy(
                                 strategyName = selectedStrategy.name,
                                 aspectPresetName = selectedAspect.name,
+                                preLaunchCleanModeName = selectedCleanMode.name,
                                 customDpi = customDpi,
                                 enableKeepAlive = enableKeepAlive,
                                 forceFreeformWindow = forceFreeform,

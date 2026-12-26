@@ -17,6 +17,7 @@ import com.example.data.AspectPreset
 import com.example.data.CompatStrategy
 import com.example.data.InstalledAppEntry
 import com.example.data.InstalledAppScanner
+import com.example.data.PreLaunchCleanMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -75,6 +76,9 @@ class ShizukuCompatBridge(
 
     private val _activeSession = MutableStateFlow<ActiveSessionInfo?>(null)
     val activeSession: StateFlow<ActiveSessionInfo?> = _activeSession.asStateFlow()
+
+    private val _lastCrashDump = MutableStateFlow<String?>(null)
+    val lastCrashDump: StateFlow<String?> = _lastCrashDump.asStateFlow()
 
     @Volatile
     private var shellService: IShizukuShellService? = null
@@ -233,7 +237,9 @@ class ShizukuCompatBridge(
     suspend fun launchWrappedApp(
         entry: InstalledAppEntry,
         profile: AppCompatProfile,
+        overrideCleanMode: PreLaunchCleanMode? = null,
     ): LaunchOutcome = withContext(Dispatchers.IO) {
+        val effectiveCleanMode = overrideCleanMode ?: profile.preLaunchCleanMode
         val canUseShizuku = _engineState.value == ShizukuEngineState.READY &&
             shellService != null &&
             profile.strategy != CompatStrategy.LOSSLESS_PANEL
@@ -242,6 +248,30 @@ class ShizukuCompatBridge(
 
         if (canUseShizuku) {
             usedPrivileged = true
+
+            // 0. Pre-launch cleanup (solves stale process/cache/storage failure on Quest 3)
+            when (effectiveCleanMode) {
+                PreLaunchCleanMode.NONE -> Unit
+                PreLaunchCleanMode.FORCE_STOP_COLD -> {
+                    execPrivileged(arrayOf("am", "force-stop", entry.packageName))
+                }
+                PreLaunchCleanMode.CLEAR_CACHE_ONLY -> {
+                    execPrivileged(arrayOf("am", "force-stop", entry.packageName))
+                    val cacheRes = execPrivileged(arrayOf("pm", "clear", "--cache-only", entry.packageName))
+                    if (cacheRes.startsWith("EXIT") || cacheRes.startsWith("ERROR")) {
+                        appendLog(
+                            command = "hint",
+                            result = "当前 Horizon OS 不支持 --cache-only，若二次仍打不开请切换为「清存储冷启动」",
+                            isSuccess = false,
+                        )
+                    }
+                }
+                PreLaunchCleanMode.CLEAR_ALL_DATA -> {
+                    execPrivileged(arrayOf("am", "force-stop", entry.packageName))
+                    execPrivileged(arrayOf("pm", "clear", entry.packageName))
+                }
+            }
+
             // 1. Pre-grant whitelisted permissions / appops
             if (profile.autoGrantPermissions) {
                 profile.permissionList.forEach { perm ->
@@ -263,26 +293,46 @@ class ShizukuCompatBridge(
                 execPrivileged(arrayOf("wm", "density", profile.customDpi.toString()))
             }
 
-            // 4. Launch in freeform windowingMode 5 if enabled
-            if (profile.forceFreeformWindow) {
-                val componentStr = "${entry.launchComponent.packageName}/${entry.launchComponent.className}"
-                val startRes = execPrivileged(
-                    arrayOf("am", "start", "--windowingMode", "5", "-n", componentStr),
-                )
-                if (!startRes.startsWith("ERROR") && !startRes.startsWith("DENIED") && !startRes.startsWith("EXIT")) {
-                    registerActiveSession(entry, profile, launchedWithShizuku = true)
-                    return@withContext LaunchOutcome(
-                        success = true,
-                        usedPrivilegedEngine = true,
-                        message = "已通过 Shizuku UID 2000 自由窗口封装启动 ${entry.label}",
-                    )
+            // 4. Launch cleanly via Shizuku (-S forces clean cold task restart)
+            val componentStr = "${entry.launchComponent.packageName}/${entry.launchComponent.className}"
+            val launchArgs = if (profile.forceFreeformWindow) {
+                if (effectiveCleanMode != PreLaunchCleanMode.NONE) {
+                    arrayOf("am", "start", "-S", "--windowingMode", "5", "-n", componentStr)
+                } else {
+                    arrayOf("am", "start", "--windowingMode", "5", "-n", componentStr)
                 }
+            } else {
+                arrayOf("am", "start", "-S", "-n", componentStr)
             }
+
+            val startRes = execPrivileged(launchArgs)
+            if (!startRes.startsWith("ERROR") && !startRes.startsWith("DENIED") && !startRes.startsWith("EXIT")) {
+                registerActiveSession(entry, profile, launchedWithShizuku = true)
+                val cleanNote = if (effectiveCleanMode != PreLaunchCleanMode.NONE) {
+                    "（已执行${effectiveCleanMode.label}）"
+                } else {
+                    ""
+                }
+                return@withContext LaunchOutcome(
+                    success = true,
+                    usedPrivilegedEngine = true,
+                    message = "已通过 Shizuku UID 2000 启动 ${entry.label}$cleanNote",
+                )
+            }
+        } else if (effectiveCleanMode == PreLaunchCleanMode.CLEAR_ALL_DATA) {
+            withContext(Dispatchers.Main) {
+                openAppDetailsFallback(entry.packageName)
+            }
+            return@withContext LaunchOutcome(
+                success = false,
+                usedPrivilegedEngine = false,
+                message = "Shizuku 未激活，无法自动清除存储；已打开 ${entry.label} 系统存储页，清除后返回启动（激活 Shizuku 可全自动完成）",
+            )
         }
 
-        // Layer 1 Fallback: Standard 2D Panel launch with ActivityOptions.setLaunchBounds
+        // Layer 1 Fallback: Clean 2D Panel launch (avoid LAUNCH_ADJACENT which breaks portrait apps on Quest 3)
         val fallbackResult = withContext(Dispatchers.Main) {
-            launchViaPanelWrapper(entry, profile)
+            launchViaPanelWrapper(entry, profile, effectiveCleanMode)
         }
 
         if (fallbackResult.isSuccess) {
@@ -291,9 +341,9 @@ class ShizukuCompatBridge(
                 success = true,
                 usedPrivilegedEngine = usedPrivileged,
                 message = if (usedPrivileged) {
-                    "已注入 Shizuku 兼容参数并通过窗口边界启动 ${entry.label}"
+                    "已注入 Shizuku 兼容参数并通过窗口封装启动 ${entry.label}"
                 } else {
-                    "已通过方案一（窗口套壳 · ${profile.aspectPreset.ratioText}）无损启动 ${entry.label}"
+                    "当前 Shizuku 未激活，已通过方案一（窗口套壳 · ${profile.aspectPreset.ratioText}）启动 ${entry.label}"
                 },
             )
         } else {
@@ -308,22 +358,26 @@ class ShizukuCompatBridge(
     private fun launchViaPanelWrapper(
         entry: InstalledAppEntry,
         profile: AppCompatProfile,
+        cleanMode: PreLaunchCleanMode,
     ): Result<Unit> = runCatching {
         val launchIntent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
             component = entry.launchComponent
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (cleanMode != PreLaunchCleanMode.NONE) {
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            }
         }
 
         val options = ActivityOptions.makeBasic()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && profile.forceFreeformWindow) {
             val bounds = computeLaunchBounds(profile.aspectPreset)
             options.setLaunchBounds(bounds)
         }
 
         context.startActivity(launchIntent, options.toBundle())
         appendLog(
-            command = "ActivityOptions.setLaunchBounds(${profile.aspectPreset.ratioText}) -> ${entry.packageName}",
+            command = "Layer1.startActivity(${profile.aspectPreset.ratioText}, freeform=${profile.forceFreeformWindow}) -> ${entry.packageName}",
             result = "Launched via Layer-1 Panel Wrapper",
             isSuccess = true,
         )
@@ -359,6 +413,22 @@ class ShizukuCompatBridge(
         _activeSession.value = session
         if (profile.enableSessionControl) {
             sessionControlManager.showSessionNotification(session)
+        }
+    }
+
+    suspend fun captureCrashLogs(): String = withContext(Dispatchers.IO) {
+        if (_engineState.value == ShizukuEngineState.READY && shellService != null) {
+            val dump = execPrivileged(arrayOf("logcat", "-d", "-b", "crash", "-t", "60"))
+            _lastCrashDump.value = dump
+            if (dump == "OK" || dump.isBlank()) {
+                "系统 crash 缓冲区暂无新的崩溃堆栈（可能是黑屏卡死或非 Java 闪退）"
+            } else {
+                "已捕获最近 60 行系统闪退日志，可点击复制发给我精准定位"
+            }
+        } else {
+            val msg = "需要激活并授权 Shizuku 才能在头显内直接读取系统闪退日志（或电脑执行 adb logcat -d -b crash -t 60）"
+            _lastCrashDump.value = msg
+            msg
         }
     }
 
@@ -400,7 +470,7 @@ class ShizukuCompatBridge(
         sessionControlManager.dismissSessionNotification()
     }
 
-    private fun openAppDetailsFallback(packageName: String) {
+    fun openAppDetailsFallback(packageName: String) {
         runCatching {
             val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.fromParts("package", packageName, null)
@@ -424,6 +494,20 @@ class ShizukuCompatBridge(
 
     fun buildAdbCommandScript(profile: AppCompatProfile, component: ComponentName?): String {
         val lines = mutableListOf<String>()
+        when (profile.preLaunchCleanMode) {
+            PreLaunchCleanMode.NONE -> Unit
+            PreLaunchCleanMode.FORCE_STOP_COLD -> {
+                lines += "adb shell am force-stop ${profile.packageName}"
+            }
+            PreLaunchCleanMode.CLEAR_CACHE_ONLY -> {
+                lines += "adb shell am force-stop ${profile.packageName}"
+                lines += "adb shell pm clear --cache-only ${profile.packageName}"
+            }
+            PreLaunchCleanMode.CLEAR_ALL_DATA -> {
+                lines += "adb shell am force-stop ${profile.packageName}"
+                lines += "adb shell pm clear ${profile.packageName}"
+            }
+        }
         if (profile.autoGrantPermissions) {
             profile.permissionList.forEach { perm ->
                 if (perm.startsWith("android.permission.")) {
@@ -442,9 +526,9 @@ class ShizukuCompatBridge(
         if (component != null) {
             val compStr = "${component.packageName}/${component.className}"
             if (profile.forceFreeformWindow) {
-                lines += "adb shell am start --windowingMode 5 -n $compStr"
+                lines += "adb shell am start -S --windowingMode 5 -n $compStr"
             } else {
-                lines += "adb shell am start -n $compStr"
+                lines += "adb shell am start -S -n $compStr"
             }
         }
         lines += "# 退出恢复默认 DPI："

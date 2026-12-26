@@ -17,6 +17,7 @@ import com.example.data.CompatStrategy
 import com.example.data.DeviceEnvironmentSnapshot
 import com.example.data.InstalledAppEntry
 import com.example.data.InstalledAppScanner
+import com.example.data.PreLaunchCleanMode
 import com.example.data.QuestBridgeDatabase
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,6 +61,7 @@ data class LauncherUiState(
     val shizukuUid: Int? = null,
     val activeSession: ActiveSessionInfo? = null,
     val commandLogs: List<BridgeCommandLog> = emptyList(),
+    val lastCrashDump: String? = null,
     val environment: DeviceEnvironmentSnapshot? = null,
     val editingTarget: AppWithProfile? = null,
 ) {
@@ -130,6 +132,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             bridge.activeSession.collectLatest { session ->
                 _uiState.update { it.copy(activeSession = session) }
+            }
+        }
+        viewModelScope.launch {
+            bridge.lastCrashDump.collectLatest { dump ->
+                _uiState.update { it.copy(lastCrashDump = dump) }
             }
         }
     }
@@ -239,6 +246,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 repository.recordLaunch(item.profile)
             }
             _snackbarEvents.tryEmit(outcome.message)
+        }
+    }
+
+    fun launchWithCleanOverride(item: AppWithProfile, mode: PreLaunchCleanMode) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(editingTarget = null) }
+            val outcome = bridge.launchWrappedApp(item.app, item.profile, overrideCleanMode = mode)
+            if (outcome.success) {
+                repository.recordLaunch(item.profile)
+            }
+            _snackbarEvents.tryEmit(outcome.message)
+        }
+    }
+
+    fun captureCrashLogs() {
+        viewModelScope.launch {
+            val message = bridge.captureCrashLogs()
+            _snackbarEvents.tryEmit(message)
         }
     }
 
