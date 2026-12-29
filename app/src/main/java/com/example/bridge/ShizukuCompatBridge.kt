@@ -61,10 +61,19 @@ data class LaunchOutcome(
     val message: String,
 )
 
+/**
+ * Unified compatibility bridge supporting:
+ * 1) Built-in StandaloneAdbEngine (Scheme 4 — 100% self-contained, zero Shizuku needed)
+ * 2) Optional external Shizuku AIDL UserService (Scheme 2)
+ * 3) Graceful zero-privilege Layer-1 Panel Wrapper fallback (Scheme 1)
+ */
 class ShizukuCompatBridge(
     private val context: Context,
     private val sessionControlManager: SessionControlManager,
 ) {
+    val standaloneEngine = StandaloneAdbEngine(context)
+    val standaloneStatus: StateFlow<StandaloneEngineStatus> = standaloneEngine.status
+
     private val _engineState = MutableStateFlow(ShizukuEngineState.NOT_RUNNING)
     val engineState: StateFlow<ShizukuEngineState> = _engineState.asStateFlow()
 
@@ -84,6 +93,12 @@ class ShizukuCompatBridge(
     private var shellService: IShizukuShellService? = null
 
     private var listenersRegistered = false
+
+    private val isShizukuReady: Boolean
+        get() = _engineState.value == ShizukuEngineState.READY && shellService != null
+
+    val hasAnyPrivilegedEngine: Boolean
+        get() = standaloneEngine.isConnected || isShizukuReady
 
     private val userServiceArgs: Shizuku.UserServiceArgs by lazy {
         Shizuku.UserServiceArgs(
@@ -171,6 +186,21 @@ class ShizukuCompatBridge(
         shellService = null
     }
 
+    suspend fun connectStandaloneEngine(
+        host: String = StandaloneEngineStatus.DEFAULT_HOST,
+        port: Int = StandaloneEngineStatus.DEFAULT_PORT,
+    ): String {
+        val result = standaloneEngine.connect(host, port)
+        val msg = result.getOrElse { standaloneEngine.status.value.detail }
+        appendLog("standalone.connect($host:$port)", msg, result.isSuccess)
+        return msg
+    }
+
+    suspend fun disconnectStandaloneEngine() {
+        standaloneEngine.disconnect()
+        appendLog("standalone.disconnect", "已断开独立引擎", true)
+    }
+
     fun refreshStatus() {
         val shizukuInstalled = isShizukuAppInstalled()
         val binderAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
@@ -207,7 +237,7 @@ class ShizukuCompatBridge(
         if (!binderAlive) {
             appendLog(
                 command = "shizuku.pingBinder",
-                result = "Shizuku 服务未运行，请在 Quest 3 中开启无线调试并启动 Shizuku",
+                result = "未检测到外部 Shizuku 服务（推荐直接使用上方的「完全独立内置引擎」，无需安装 Shizuku）",
                 isSuccess = false,
             )
             refreshStatus()
@@ -240,13 +270,13 @@ class ShizukuCompatBridge(
         overrideCleanMode: PreLaunchCleanMode? = null,
     ): LaunchOutcome = withContext(Dispatchers.IO) {
         val effectiveCleanMode = overrideCleanMode ?: profile.preLaunchCleanMode
-        val canUseShizuku = _engineState.value == ShizukuEngineState.READY &&
-            shellService != null &&
-            profile.strategy != CompatStrategy.LOSSLESS_PANEL
+        val wantsPrivileged = profile.strategy != CompatStrategy.LOSSLESS_PANEL
+        val canUsePrivileged = wantsPrivileged && hasAnyPrivilegedEngine
+        val engineName = if (standaloneEngine.isConnected) "内置独立引擎" else "Shizuku"
 
         var usedPrivileged = false
 
-        if (canUseShizuku) {
+        if (canUsePrivileged) {
             usedPrivileged = true
 
             // 0. Pre-launch cleanup (solves stale process/cache/storage failure on Quest 3)
@@ -258,10 +288,10 @@ class ShizukuCompatBridge(
                 PreLaunchCleanMode.CLEAR_CACHE_ONLY -> {
                     execPrivileged(arrayOf("am", "force-stop", entry.packageName))
                     val cacheRes = execPrivileged(arrayOf("pm", "clear", "--cache-only", entry.packageName))
-                    if (cacheRes.startsWith("EXIT") || cacheRes.startsWith("ERROR")) {
+                    if (cacheRes.startsWith("EXIT") || cacheRes.startsWith("ERROR") || cacheRes.contains("Unknown option", ignoreCase = true)) {
                         appendLog(
                             command = "hint",
-                            result = "当前 Horizon OS 不支持 --cache-only，若二次仍打不开请切换为「清存储冷启动」",
+                            result = "当前系统不支持 --cache-only，若二次仍打不开请在配置切为「清存储冷启动」",
                             isSuccess = false,
                         )
                     }
@@ -293,7 +323,7 @@ class ShizukuCompatBridge(
                 execPrivileged(arrayOf("wm", "density", profile.customDpi.toString()))
             }
 
-            // 4. Launch cleanly via Shizuku (-S forces clean cold task restart)
+            // 4. Launch cleanly via privileged shell (-S forces clean cold task restart)
             val componentStr = "${entry.launchComponent.packageName}/${entry.launchComponent.className}"
             val launchArgs = if (profile.forceFreeformWindow) {
                 if (effectiveCleanMode != PreLaunchCleanMode.NONE) {
@@ -307,7 +337,7 @@ class ShizukuCompatBridge(
 
             val startRes = execPrivileged(launchArgs)
             if (!startRes.startsWith("ERROR") && !startRes.startsWith("DENIED") && !startRes.startsWith("EXIT")) {
-                registerActiveSession(entry, profile, launchedWithShizuku = true)
+                registerActiveSession(entry, profile, launchedWithPrivileged = true)
                 val cleanNote = if (effectiveCleanMode != PreLaunchCleanMode.NONE) {
                     "（已执行${effectiveCleanMode.label}）"
                 } else {
@@ -316,7 +346,7 @@ class ShizukuCompatBridge(
                 return@withContext LaunchOutcome(
                     success = true,
                     usedPrivilegedEngine = true,
-                    message = "已通过 Shizuku UID 2000 启动 ${entry.label}$cleanNote",
+                    message = "已通过${engineName}启动 ${entry.label}$cleanNote",
                 )
             }
         } else if (effectiveCleanMode == PreLaunchCleanMode.CLEAR_ALL_DATA) {
@@ -326,24 +356,24 @@ class ShizukuCompatBridge(
             return@withContext LaunchOutcome(
                 success = false,
                 usedPrivilegedEngine = false,
-                message = "Shizuku 未激活，无法自动清除存储；已打开 ${entry.label} 系统存储页，清除后返回启动（激活 Shizuku 可全自动完成）",
+                message = "内置独立引擎未连接，已为你打开 ${entry.label} 系统存储页；前往「引擎」页一键连接 127.0.0.1:5555 即可全自动清存储启动",
             )
         }
 
-        // Layer 1 Fallback: Clean 2D Panel launch (avoid LAUNCH_ADJACENT which breaks portrait apps on Quest 3)
+        // Layer 1 Fallback: Clean 2D Panel launch
         val fallbackResult = withContext(Dispatchers.Main) {
             launchViaPanelWrapper(entry, profile, effectiveCleanMode)
         }
 
         if (fallbackResult.isSuccess) {
-            registerActiveSession(entry, profile, launchedWithShizuku = usedPrivileged)
+            registerActiveSession(entry, profile, launchedWithPrivileged = usedPrivileged)
             LaunchOutcome(
                 success = true,
                 usedPrivilegedEngine = usedPrivileged,
                 message = if (usedPrivileged) {
-                    "已注入 Shizuku 兼容参数并通过窗口封装启动 ${entry.label}"
+                    "已通过${engineName}注入参数并启动 ${entry.label}"
                 } else {
-                    "当前 Shizuku 未激活，已通过方案一（窗口套壳 · ${profile.aspectPreset.ratioText}）启动 ${entry.label}"
+                    "独立引擎未连接，已降级方案一（窗口套壳 · ${profile.aspectPreset.ratioText}）启动 ${entry.label}"
                 },
             )
         } else {
@@ -400,7 +430,7 @@ class ShizukuCompatBridge(
     private fun registerActiveSession(
         entry: InstalledAppEntry,
         profile: AppCompatProfile,
-        launchedWithShizuku: Boolean,
+        launchedWithPrivileged: Boolean,
     ) {
         val session = ActiveSessionInfo(
             packageName = entry.packageName,
@@ -408,7 +438,7 @@ class ShizukuCompatBridge(
             strategyLabel = profile.strategy.shortBadge,
             appliedDpi = profile.customDpi,
             aspectLabel = profile.aspectPreset.ratioText,
-            launchedWithShizuku = launchedWithShizuku,
+            launchedWithShizuku = launchedWithPrivileged,
         )
         _activeSession.value = session
         if (profile.enableSessionControl) {
@@ -417,7 +447,7 @@ class ShizukuCompatBridge(
     }
 
     suspend fun captureCrashLogs(): String = withContext(Dispatchers.IO) {
-        if (_engineState.value == ShizukuEngineState.READY && shellService != null) {
+        if (hasAnyPrivilegedEngine) {
             val dump = execPrivileged(arrayOf("logcat", "-d", "-b", "crash", "-t", "60"))
             _lastCrashDump.value = dump
             if (dump == "OK" || dump.isBlank()) {
@@ -426,17 +456,17 @@ class ShizukuCompatBridge(
                 "已捕获最近 60 行系统闪退日志，可点击复制发给我精准定位"
             }
         } else {
-            val msg = "需要激活并授权 Shizuku 才能在头显内直接读取系统闪退日志（或电脑执行 adb logcat -d -b crash -t 60）"
+            val msg = "请先点击上方「一键直连内置引擎」后再捕获闪退日志（无需 Shizuku）"
             _lastCrashDump.value = msg
             msg
         }
     }
 
     suspend fun resetDisplayDpi(): String = withContext(Dispatchers.IO) {
-        if (_engineState.value == ShizukuEngineState.READY && shellService != null) {
+        if (hasAnyPrivilegedEngine) {
             execPrivileged(arrayOf("wm", "density", "reset"))
         } else {
-            val msg = "Shizuku 未就绪，可通过 ADB 执行：adb shell wm density reset"
+            val msg = "内置独立引擎未连接，可通过 ADB 执行：adb -d shell wm density reset"
             appendLog("wm density reset", msg, false)
             msg
         }
@@ -448,7 +478,7 @@ class ShizukuCompatBridge(
             _activeSession.value = null
         }
 
-        if (_engineState.value == ShizukuEngineState.READY && shellService != null) {
+        if (hasAnyPrivilegedEngine) {
             val stopRes = execPrivileged(arrayOf("am", "force-stop", packageName))
             execPrivileged(arrayOf("wm", "density", "reset"))
             "已强退 $packageName 并重置 DPI（$stopRes）"
@@ -458,10 +488,10 @@ class ShizukuCompatBridge(
             }
             appendLog(
                 command = "fallback.openAppDetails($packageName)",
-                result = "Shizuku 未激活，已跳转应用详情页执行强行停止",
+                result = "独立引擎未连接，已跳转系统应用详情页以便强行停止",
                 isSuccess = true,
             )
-            "Shizuku 未激活，已打开系统应用详情页以便强行停止"
+            "独立引擎未连接，已打开系统应用详情页以便强行停止"
         }
     }
 
@@ -480,15 +510,25 @@ class ShizukuCompatBridge(
         }
     }
 
-    private fun execPrivileged(args: Array<String>): String {
-        val service = shellService ?: return "ERROR: service not bound"
+    private suspend fun execPrivileged(args: Array<String>): String {
+        val cmdText = args.joinToString(" ")
+        if (standaloneEngine.isConnected) {
+            val res = standaloneEngine.execWhitelistedShell(args).getOrElse { err ->
+                "ERROR: ${err.message}"
+            }
+            val ok = !res.startsWith("ERROR") && !res.startsWith("DENIED") && !res.startsWith("EXIT")
+            appendLog("[独立引擎] $cmdText", res, ok)
+            return res
+        }
+
+        val service = shellService ?: return "ERROR: no privileged engine connected"
         val res = runCatching {
             service.execWhitelistedCommand(args)
         }.getOrElse { err ->
             "ERROR: ${err.message}"
         }
         val ok = !res.startsWith("ERROR") && !res.startsWith("DENIED") && !res.startsWith("EXIT")
-        appendLog(args.joinToString(" "), res, ok)
+        appendLog("[Shizuku] $cmdText", res, ok)
         return res
     }
 
@@ -497,42 +537,42 @@ class ShizukuCompatBridge(
         when (profile.preLaunchCleanMode) {
             PreLaunchCleanMode.NONE -> Unit
             PreLaunchCleanMode.FORCE_STOP_COLD -> {
-                lines += "adb shell am force-stop ${profile.packageName}"
+                lines += "adb -d shell am force-stop ${profile.packageName}"
             }
             PreLaunchCleanMode.CLEAR_CACHE_ONLY -> {
-                lines += "adb shell am force-stop ${profile.packageName}"
-                lines += "adb shell pm clear --cache-only ${profile.packageName}"
+                lines += "adb -d shell am force-stop ${profile.packageName}"
+                lines += "adb -d shell pm clear --cache-only ${profile.packageName}"
             }
             PreLaunchCleanMode.CLEAR_ALL_DATA -> {
-                lines += "adb shell am force-stop ${profile.packageName}"
-                lines += "adb shell pm clear ${profile.packageName}"
+                lines += "adb -d shell am force-stop ${profile.packageName}"
+                lines += "adb -d shell pm clear ${profile.packageName}"
             }
         }
         if (profile.autoGrantPermissions) {
             profile.permissionList.forEach { perm ->
                 if (perm.startsWith("android.permission.")) {
-                    lines += "adb shell pm grant ${profile.packageName} $perm"
+                    lines += "adb -d shell pm grant ${profile.packageName} $perm"
                 } else {
-                    lines += "adb shell appops set ${profile.packageName} $perm allow"
+                    lines += "adb -d shell appops set ${profile.packageName} $perm allow"
                 }
             }
         }
         if (profile.enableKeepAlive) {
-            lines += "adb shell am set-standby-bucket ${profile.packageName} active"
+            lines += "adb -d shell am set-standby-bucket ${profile.packageName} active"
         }
         if (profile.customDpi in 160..640) {
-            lines += "adb shell wm density ${profile.customDpi}"
+            lines += "adb -d shell wm density ${profile.customDpi}"
         }
         if (component != null) {
             val compStr = "${component.packageName}/${component.className}"
             if (profile.forceFreeformWindow) {
-                lines += "adb shell am start -S --windowingMode 5 -n $compStr"
+                lines += "adb -d shell am start -S --windowingMode 5 -n $compStr"
             } else {
-                lines += "adb shell am start -S -n $compStr"
+                lines += "adb -d shell am start -S -n $compStr"
             }
         }
         lines += "# 退出恢复默认 DPI："
-        lines += "adb shell am force-stop ${profile.packageName} && adb shell wm density reset"
+        lines += "adb -d shell am force-stop ${profile.packageName} && adb -d shell wm density reset"
         return lines.joinToString("\n")
     }
 

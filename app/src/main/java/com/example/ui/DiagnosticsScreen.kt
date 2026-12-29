@@ -30,7 +30,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.bridge.ShizukuEngineState
+import com.example.bridge.StandaloneAdbState
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberGms
 import com.example.ui.theme.EmeraldContainer
@@ -194,6 +196,12 @@ fun DiagnosticsScreen(
                     }
 
                     if (env != null) {
+                        TelemetryRow(
+                            "QuestBridge 版本",
+                            "v${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE} · ${BuildConfig.BUILD_LABEL})",
+                            highlightOk = true,
+                        )
+                        TelemetryRow("本应用包名", BuildConfig.APPLICATION_ID)
                         TelemetryRow("设备型号", "${env.manufacturer} ${env.model}")
                         TelemetryRow(
                             "系统形态",
@@ -212,12 +220,23 @@ fun DiagnosticsScreen(
                             highlightOk = env.isMicroGInstalled,
                         )
                         TelemetryRow(
-                            "Shizuku 提权引擎",
+                            "内置独立引擎（方案四）",
+                            when (state.standaloneStatus.state) {
+                                StandaloneAdbState.CONNECTED -> "已直连 ${state.standaloneStatus.host}:${state.standaloneStatus.port}"
+                                StandaloneAdbState.AWAITING_AUTHORIZATION -> "等待 Quest 弹窗点允许"
+                                StandaloneAdbState.CONNECTING -> "正在握手连接…"
+                                StandaloneAdbState.FAILED -> "未连通（需开启 5555 端口）"
+                                StandaloneAdbState.DISCONNECTED -> "未连接（点击引擎页一键直连）"
+                            },
+                            highlightOk = state.standaloneStatus.state == StandaloneAdbState.CONNECTED,
+                        )
+                        TelemetryRow(
+                            "外置 Shizuku（可选）",
                             when (state.shizukuState) {
                                 ShizukuEngineState.READY -> "UID ${state.shizukuUid ?: 2000} 已就绪"
                                 ShizukuEngineState.UNAUTHORIZED -> "待授权"
                                 ShizukuEngineState.NOT_RUNNING -> "未启动"
-                                else -> "未安装（方案一兜底）"
+                                else -> "未安装（已被方案四替代）"
                             },
                             highlightOk = state.shizukuState == ShizukuEngineState.READY,
                         )
@@ -230,7 +249,7 @@ fun DiagnosticsScreen(
                     ) {
                         Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("前往 Shizuku 提权引擎管理")
+                        Text("前往独立内置引擎管理")
                     }
                 }
             }

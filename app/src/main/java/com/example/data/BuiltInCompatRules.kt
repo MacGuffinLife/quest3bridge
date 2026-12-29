@@ -24,7 +24,7 @@ object BuiltInCompatRules {
             categoryName = "红果短剧（字节短剧）",
             displayHint = "红果短剧",
             painPoint = "二次启动打不开/闪退，仅清除存储空间后才能打开；竖屏视频与热更新缓存冲突",
-            strategy = CompatStrategy.PRIVILEGED_SHIZUKU,
+            strategy = CompatStrategy.STANDALONE_ENGINE,
             aspectPreset = AspectPreset.PORTRAIT_9_16,
             customDpi = 320,
             enableKeepAlive = true,
@@ -32,7 +32,7 @@ object BuiltInCompatRules {
             autoGrantPermissions = false,
             preGrantPermissions = emptyList(),
             preLaunchCleanMode = PreLaunchCleanMode.CLEAR_CACHE_ONLY,
-            notes = "关闭强制自由窗口，启动前先强停并尝试仅清缓存（保登录）；若二次仍打不开，请点配置切换「清存储冷启动（pm clear）」一键自动重置启动",
+            notes = "完全独立内置引擎（免 Shizuku）：关闭强制自由窗口，先尝试仅清缓存（保登录）；若仍打不开可点配置一键切「清存储冷启动」",
         ),
         BuiltInRuleTemplate(
             packagePrefix = "com.dragon.read",
@@ -260,7 +260,7 @@ object BuiltInCompatRules {
             AppCompatProfile(
                 packageName = packageName,
                 displayName = displayName,
-                strategyName = CompatStrategy.PRIVILEGED_SHIZUKU.name,
+                strategyName = CompatStrategy.STANDALONE_ENGINE.name,
                 aspectPresetName = AspectPreset.FREEFORM_AUTO.name,
                 customDpi = 0,
                 enableSessionControl = true,
@@ -269,8 +269,8 @@ object BuiltInCompatRules {
                 autoGrantPermissions = false,
                 preGrantPermissions = "",
                 preLaunchCleanModeName = PreLaunchCleanMode.FORCE_STOP_COLD.name,
-                ruleTag = "通用无损",
-                notes = "默认走无损冷启动通道，若二次打不开可在配置中开启「清缓存/清存储冷启动」",
+                ruleTag = "独立无损",
+                notes = "默认走方案四（完全独立内置引擎，免 Shizuku）；未连接本地端口时自动降级方案一窗口封装",
             )
         }
     }

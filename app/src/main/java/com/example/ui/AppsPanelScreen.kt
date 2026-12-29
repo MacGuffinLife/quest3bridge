@@ -571,7 +571,8 @@ private fun HorizonSpatialAppTile(
 ) {
     val profile = item.profile
     val (badgeBg, badgeColor) = when (profile.strategy) {
-        CompatStrategy.LOSSLESS_PANEL -> EmeraldContainer to EmeraldLossless
+        CompatStrategy.STANDALONE_ENGINE -> EmeraldContainer to EmeraldLossless
+        CompatStrategy.LOSSLESS_PANEL -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.secondary
         CompatStrategy.PRIVILEGED_SHIZUKU -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.primary
         CompatStrategy.GMS_MICROG_GUIDE -> AmberContainer to AmberGms
     }

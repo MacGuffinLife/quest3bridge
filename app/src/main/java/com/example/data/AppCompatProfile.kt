@@ -9,6 +9,12 @@ enum class CompatStrategy(
     val description: String,
     val isLossless: Boolean,
 ) {
+    STANDALONE_ENGINE(
+        displayName = "方案四 · 完全独立内置引擎（免 Shizuku）",
+        shortBadge = "独立自研",
+        description = "无需安装 Shizuku 等任何外部软件，由 QuestBridge 内置本地 ADB 引擎独立完成清存储/清缓存/DPI/强退，未连接时自动降级方案一",
+        isLossless = true,
+    ),
     LOSSLESS_PANEL(
         displayName = "方案一 · 窗口套壳无损",
         shortBadge = "套壳无损",
@@ -16,9 +22,9 @@ enum class CompatStrategy(
         isLossless = true,
     ),
     PRIVILEGED_SHIZUKU(
-        displayName = "方案二 · Shizuku 提权无损",
-        shortBadge = "UID2000 无损",
-        description = "通过 Shizuku UID 2000 预授权限、冷启动清理、自由窗口、单包 DPI 与保活，未激活自动降级方案一",
+        displayName = "方案二 · 外部 Shizuku 提权（可选）",
+        shortBadge = "Shizuku",
+        description = "备选方案：通过外部 Shizuku UID 2000 执行预授权限、冷启动清理与 DPI 覆盖",
         isLossless = true,
     ),
     GMS_MICROG_GUIDE(
@@ -73,7 +79,7 @@ enum class PreLaunchCleanMode(
 data class AppCompatProfile(
     @PrimaryKey val packageName: String,
     val displayName: String,
-    val strategyName: String = CompatStrategy.PRIVILEGED_SHIZUKU.name,
+    val strategyName: String = CompatStrategy.STANDALONE_ENGINE.name,
     val aspectPresetName: String = AspectPreset.FREEFORM_AUTO.name,
     val customDpi: Int = 0, // 0 means system default
     val enableSessionControl: Boolean = true,

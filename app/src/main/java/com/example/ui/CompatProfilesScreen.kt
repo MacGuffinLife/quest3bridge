@@ -73,20 +73,27 @@ fun CompatProfilesScreen(
             }
         }
 
-        // 3-Layer Hybrid Architecture Summary
+        // 4-Layer Hybrid Architecture Summary
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ArchitectureLayerCard(
-                    layerTag = "第一层 · 必选外壳",
-                    title = "智能窗口套壳启动器（100% 无损原包）",
-                    detail = "Horizon OS 2D Panel 规范 + ActivityOptions 窗口边界 + 会话控制通知栏，无需 Shizuku 也能即装即用。",
+                    layerTag = "方案四 · 完全独立（推荐）",
+                    title = "QuestBridge 内置自研 ADB 引擎（免安装 Shizuku）",
+                    detail = "直接内嵌原生 RSA-2048 ADB 协议客户端，连接本机 127.0.0.1:5555 即可独立执行清存储/清缓存/DPI/强退与崩溃抓包，彻底告别 Shizuku 无法配对与崩溃问题。",
                     accentColor = EmeraldLossless,
                     accentBg = EmeraldContainer,
                 )
                 ArchitectureLayerCard(
-                    layerTag = "第二层 · 核心增强",
-                    title = "Shizuku UID 2000 提权兼容引擎",
-                    detail = "白名单化执行 pm grant / appops / am set-standby-bucket / wm density / windowingMode 5 与强退恢复，零改包风险。",
+                    layerTag = "第一层 · 零依赖兜底",
+                    title = "智能窗口套壳启动器（100% 无损原包）",
+                    detail = "Horizon OS 2D Panel 规范 + ActivityOptions 窗口边界 + 会话控制通知栏，无需任何授权也能即装即用。",
+                    accentColor = MaterialTheme.colorScheme.secondary,
+                    accentBg = MaterialTheme.colorScheme.secondaryContainer,
+                )
+                ArchitectureLayerCard(
+                    layerTag = "第二层 · 可选备选",
+                    title = "外部 Shizuku UID 2000 提权兼容",
+                    detail = "如果本机已运行 Shizuku，亦可作为备选通道自动无缝接管。",
                     accentColor = MaterialTheme.colorScheme.primary,
                     accentBg = MaterialTheme.colorScheme.primaryContainer,
                 )
@@ -268,7 +275,8 @@ private fun BuiltInRuleCard(
     onOpenAppConfig: (() -> Unit)?,
 ) {
     val (badgeBg, badgeFg) = when (rule.strategy) {
-        CompatStrategy.LOSSLESS_PANEL -> EmeraldContainer to EmeraldLossless
+        CompatStrategy.STANDALONE_ENGINE -> EmeraldContainer to EmeraldLossless
+        CompatStrategy.LOSSLESS_PANEL -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.secondary
         CompatStrategy.PRIVILEGED_SHIZUKU -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.primary
         CompatStrategy.GMS_MICROG_GUIDE -> AmberContainer to AmberGms
     }

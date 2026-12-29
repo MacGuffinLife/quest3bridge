@@ -10,6 +10,8 @@ import com.example.bridge.BridgeHolder
 import com.example.bridge.SessionControlManager
 import com.example.bridge.ShizukuCompatBridge
 import com.example.bridge.ShizukuEngineState
+import com.example.bridge.StandaloneAdbState
+import com.example.bridge.StandaloneEngineStatus
 import com.example.data.AppCompatProfile
 import com.example.data.AppProfileRepository
 import com.example.data.BuiltInCompatRules
@@ -57,6 +59,7 @@ data class LauncherUiState(
     val showSystemApps: Boolean = false,
     val allApps: List<AppWithProfile> = emptyList(),
     val savedProfiles: List<AppCompatProfile> = emptyList(),
+    val standaloneStatus: StandaloneEngineStatus = StandaloneEngineStatus(),
     val shizukuState: ShizukuEngineState = ShizukuEngineState.NOT_RUNNING,
     val shizukuUid: Int? = null,
     val activeSession: ActiveSessionInfo? = null,
@@ -137,6 +140,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             bridge.lastCrashDump.collectLatest { dump ->
                 _uiState.update { it.copy(lastCrashDump = dump) }
+            }
+        }
+        viewModelScope.launch {
+            bridge.standaloneStatus.collectLatest { status ->
+                _uiState.update { it.copy(standaloneStatus = status) }
             }
         }
     }
@@ -264,6 +272,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val message = bridge.captureCrashLogs()
             _snackbarEvents.tryEmit(message)
+        }
+    }
+
+    fun connectStandaloneEngine(host: String, port: Int) {
+        viewModelScope.launch {
+            val message = bridge.connectStandaloneEngine(host.trim().ifBlank { "127.0.0.1" }, port)
+            _snackbarEvents.tryEmit(message)
+        }
+    }
+
+    fun disconnectStandaloneEngine() {
+        viewModelScope.launch {
+            bridge.disconnectStandaloneEngine()
+            _snackbarEvents.tryEmit("已断开内置独立引擎")
         }
     }
 

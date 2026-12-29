@@ -90,9 +90,12 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.example.BuildConfig
 import com.example.R
 import com.example.bridge.ActiveSessionInfo
 import com.example.bridge.ShizukuEngineState
+import com.example.bridge.StandaloneAdbState
+import com.example.bridge.StandaloneEngineStatus
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberGms
 import com.example.ui.theme.CoralContainer
@@ -286,6 +289,7 @@ fun QuestBridgeApp(viewModel: LauncherViewModel) {
                             // Horizon OS Panel Top Header Strip
                             HorizonWindowHeader(
                                 destination = uiState.destination,
+                                standaloneStatus = uiState.standaloneStatus,
                                 shizukuState = uiState.shizukuState,
                                 shizukuUid = uiState.shizukuUid,
                                 appCount = uiState.allApps.size,
@@ -334,6 +338,8 @@ fun QuestBridgeApp(viewModel: LauncherViewModel) {
 
                                         LauncherDestination.ENGINE -> ShizukuEngineScreen(
                                             state = uiState,
+                                            onConnectStandalone = viewModel::connectStandaloneEngine,
+                                            onDisconnectStandalone = viewModel::disconnectStandaloneEngine,
                                             onRequestAuth = viewModel::requestShizukuAuthorization,
                                             onRefreshStatus = viewModel::refreshEnvironment,
                                             onOpenShizuku = viewModel::openShizukuApp,
@@ -395,6 +401,7 @@ fun QuestBridgeApp(viewModel: LauncherViewModel) {
 @Composable
 private fun HorizonWindowHeader(
     destination: LauncherDestination,
+    standaloneStatus: StandaloneEngineStatus,
     shizukuState: ShizukuEngineState,
     shizukuUid: Int?,
     appCount: Int,
@@ -403,19 +410,22 @@ private fun HorizonWindowHeader(
     onResetDpi: () -> Unit,
     onRefresh: () -> Unit,
 ) {
-    val isReady = shizukuState == ShizukuEngineState.READY
+    val isStandaloneReady = standaloneStatus.state == StandaloneAdbState.CONNECTED
+    val isShizukuReady = shizukuState == ShizukuEngineState.READY
+    val isReady = isStandaloneReady || isShizukuReady
     val statusColor = if (isReady) EmeraldLossless else AmberGms
     val statusBg = if (isReady) EmeraldContainer else AmberContainer
-    val statusLabel = when (shizukuState) {
-        ShizukuEngineState.READY -> "UID ${shizukuUid ?: 2000}"
-        ShizukuEngineState.UNAUTHORIZED -> "待授权"
-        else -> "方案一兜底"
+    val statusLabel = when {
+        isStandaloneReady -> "独立引擎就绪"
+        standaloneStatus.state == StandaloneAdbState.AWAITING_AUTHORIZATION -> "等待弹窗允许"
+        isShizukuReady -> "Shizuku UID ${shizukuUid ?: 2000}"
+        else -> "点击连接独立引擎"
     }
 
     val panelTitle = when (destination) {
         LauncherDestination.APPS -> "应用库 · $appCount"
         LauncherDestination.PROFILES -> "兼容档案库"
-        LauncherDestination.ENGINE -> "Shizuku 提权引擎"
+        LauncherDestination.ENGINE -> "独立内置引擎"
         LauncherDestination.DIAGNOSTICS -> "Horizon OS 诊断"
     }
 
@@ -454,6 +464,20 @@ private fun HorizonWindowHeader(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                     )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                        modifier = Modifier.testTag("app_version_badge"),
+                    ) {
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME} · ${BuildConfig.BUILD_LABEL}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            maxLines = 1,
+                        )
+                    }
                     if (isWide) {
                         Surface(
                             shape = CircleShape,
