@@ -417,6 +417,7 @@ private fun HorizonWindowHeader(
     val statusBg = if (isReady) EmeraldContainer else AmberContainer
     val statusLabel = when {
         isStandaloneReady -> "独立引擎就绪"
+        standaloneStatus.state == StandaloneAdbState.RECONNECTING -> "自动重连中…"
         standaloneStatus.state == StandaloneAdbState.AWAITING_AUTHORIZATION -> "等待弹窗允许"
         isShizukuReady -> "Shizuku UID ${shizukuUid ?: 2000}"
         else -> "点击连接独立引擎"

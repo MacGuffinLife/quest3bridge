@@ -222,7 +222,8 @@ fun DiagnosticsScreen(
                         TelemetryRow(
                             "内置独立引擎（方案四）",
                             when (state.standaloneStatus.state) {
-                                StandaloneAdbState.CONNECTED -> "已直连 ${state.standaloneStatus.host}:${state.standaloneStatus.port}"
+                                StandaloneAdbState.CONNECTED -> "已直连 ${state.standaloneStatus.host}:${state.standaloneStatus.port}（保活中）"
+                                StandaloneAdbState.RECONNECTING -> "后台断线自动重连中…"
                                 StandaloneAdbState.AWAITING_AUTHORIZATION -> "等待 Quest 弹窗点允许"
                                 StandaloneAdbState.CONNECTING -> "正在握手连接…"
                                 StandaloneAdbState.FAILED -> "未连通（需开启 5555 端口）"

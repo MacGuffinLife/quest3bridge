@@ -31,6 +31,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        launcherViewModel?.refreshEnvironment()
+        launcherViewModel?.onAppResumed()
     }
 }

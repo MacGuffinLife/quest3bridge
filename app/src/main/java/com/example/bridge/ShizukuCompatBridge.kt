@@ -19,6 +19,7 @@ import com.example.data.InstalledAppEntry
 import com.example.data.InstalledAppScanner
 import com.example.data.PreLaunchCleanMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -196,6 +197,20 @@ class ShizukuCompatBridge(
         return msg
     }
 
+    suspend fun ensureStandaloneReady(): Boolean {
+        if (standaloneEngine.isConnected) return true
+        if (!standaloneEngine.shouldAutoReconnect) return false
+        val healed = standaloneEngine.ensureConnectedIfEnabled()
+        if (healed) {
+            appendLog(
+                command = "standalone.autoReconnect",
+                result = "已自动重连本地引擎 (${standaloneEngine.status.value.host}:${standaloneEngine.status.value.port})",
+                isSuccess = true,
+            )
+        }
+        return healed
+    }
+
     suspend fun disconnectStandaloneEngine() {
         standaloneEngine.disconnect()
         appendLog("standalone.disconnect", "已断开独立引擎", true)
@@ -271,6 +286,10 @@ class ShizukuCompatBridge(
     ): LaunchOutcome = withContext(Dispatchers.IO) {
         val effectiveCleanMode = overrideCleanMode ?: profile.preLaunchCleanMode
         val wantsPrivileged = profile.strategy != CompatStrategy.LOSSLESS_PANEL
+        if (wantsPrivileged && !hasAnyPrivilegedEngine && standaloneEngine.shouldAutoReconnect) {
+            ensureStandaloneReady()
+        }
+
         val canUsePrivileged = wantsPrivileged && hasAnyPrivilegedEngine
         val engineName = if (standaloneEngine.isConnected) "内置独立引擎" else "Shizuku"
 
@@ -284,6 +303,7 @@ class ShizukuCompatBridge(
                 PreLaunchCleanMode.NONE -> Unit
                 PreLaunchCleanMode.FORCE_STOP_COLD -> {
                     execPrivileged(arrayOf("am", "force-stop", entry.packageName))
+                    delay(200L)
                 }
                 PreLaunchCleanMode.CLEAR_CACHE_ONLY -> {
                     execPrivileged(arrayOf("am", "force-stop", entry.packageName))
@@ -291,14 +311,17 @@ class ShizukuCompatBridge(
                     if (cacheRes.startsWith("EXIT") || cacheRes.startsWith("ERROR") || cacheRes.contains("Unknown option", ignoreCase = true)) {
                         appendLog(
                             command = "hint",
-                            result = "当前系统不支持 --cache-only，若二次仍打不开请在配置切为「清存储冷启动」",
+                            result = "当前 Horizon OS 不支持 --cache-only，建议在配置切为「清存储冷启动」",
                             isSuccess = false,
                         )
                     }
+                    delay(280L)
                 }
                 PreLaunchCleanMode.CLEAR_ALL_DATA -> {
                     execPrivileged(arrayOf("am", "force-stop", entry.packageName))
                     execPrivileged(arrayOf("pm", "clear", entry.packageName))
+                    // Critical settle delay so PackageManager finishes recreating clean app data dir
+                    delay(480L)
                 }
             }
 
@@ -318,36 +341,13 @@ class ShizukuCompatBridge(
                 execPrivileged(arrayOf("am", "set-standby-bucket", entry.packageName, "active"))
             }
 
-            // 3. Per-app DPI override
+            // 3. Per-app DPI override (avoid mutating global DPI unless explicitly requested to prevent Horizon OS black screen)
             if (profile.customDpi in 160..640) {
                 execPrivileged(arrayOf("wm", "density", profile.customDpi.toString()))
-            }
-
-            // 4. Launch cleanly via privileged shell (-S forces clean cold task restart)
-            val componentStr = "${entry.launchComponent.packageName}/${entry.launchComponent.className}"
-            val launchArgs = if (profile.forceFreeformWindow) {
-                if (effectiveCleanMode != PreLaunchCleanMode.NONE) {
-                    arrayOf("am", "start", "-S", "--windowingMode", "5", "-n", componentStr)
-                } else {
-                    arrayOf("am", "start", "--windowingMode", "5", "-n", componentStr)
-                }
-            } else {
-                arrayOf("am", "start", "-S", "-n", componentStr)
-            }
-
-            val startRes = execPrivileged(launchArgs)
-            if (!startRes.startsWith("ERROR") && !startRes.startsWith("DENIED") && !startRes.startsWith("EXIT")) {
-                registerActiveSession(entry, profile, launchedWithPrivileged = true)
-                val cleanNote = if (effectiveCleanMode != PreLaunchCleanMode.NONE) {
-                    "（已执行${effectiveCleanMode.label}）"
-                } else {
-                    ""
-                }
-                return@withContext LaunchOutcome(
-                    success = true,
-                    usedPrivilegedEngine = true,
-                    message = "已通过${engineName}启动 ${entry.label}$cleanNote",
-                )
+                delay(180L)
+            } else if ((_activeSession.value?.appliedDpi ?: 0) > 0) {
+                execPrivileged(arrayOf("wm", "density", "reset"))
+                delay(150L)
             }
         } else if (effectiveCleanMode == PreLaunchCleanMode.CLEAR_ALL_DATA) {
             withContext(Dispatchers.Main) {
@@ -360,29 +360,57 @@ class ShizukuCompatBridge(
             )
         }
 
-        // Layer 1 Fallback: Clean 2D Panel launch
-        val fallbackResult = withContext(Dispatchers.Main) {
+        // Launch via QuestBridge's native Horizon OS 2D Panel context!
+        // Launching directly from UID 2000 `am start --windowingMode 5` often creates an orphaned
+        // headless VirtualDisplay surface (black screen freeze) on Quest 3 VrShell.
+        val panelResult = withContext(Dispatchers.Main) {
             launchViaPanelWrapper(entry, profile, effectiveCleanMode)
         }
 
-        if (fallbackResult.isSuccess) {
+        if (panelResult.isSuccess) {
             registerActiveSession(entry, profile, launchedWithPrivileged = usedPrivileged)
-            LaunchOutcome(
+            val cleanNote = if (usedPrivileged && effectiveCleanMode != PreLaunchCleanMode.NONE) {
+                "（已执行${effectiveCleanMode.label}）"
+            } else {
+                ""
+            }
+            return@withContext LaunchOutcome(
                 success = true,
                 usedPrivilegedEngine = usedPrivileged,
                 message = if (usedPrivileged) {
-                    "已通过${engineName}注入参数并启动 ${entry.label}"
+                    "已通过${engineName}预处理并由原生面板拉起 ${entry.label}$cleanNote"
                 } else {
-                    "独立引擎未连接，已降级方案一（窗口套壳 · ${profile.aspectPreset.ratioText}）启动 ${entry.label}"
+                    "独立引擎未连接，已降级方案一（原生面板）启动 ${entry.label}"
                 },
             )
-        } else {
-            LaunchOutcome(
-                success = false,
-                usedPrivilegedEngine = false,
-                message = "启动失败：${fallbackResult.exceptionOrNull()?.localizedMessage ?: "未找到入口 Activity"}",
-            )
         }
+
+        // Secondary fallback: standard ACTION_MAIN/CATEGORY_LAUNCHER via privileged shell
+        if (canUsePrivileged) {
+            val componentStr = "${entry.launchComponent.packageName}/${entry.launchComponent.className}"
+            val fallbackArgs = arrayOf(
+                "am", "start",
+                "-a", "android.intent.action.MAIN",
+                "-c", "android.intent.category.LAUNCHER",
+                "-n", componentStr,
+                "--activity-clear-task",
+            )
+            val startRes = execPrivileged(fallbackArgs)
+            if (!startRes.startsWith("ERROR") && !startRes.startsWith("DENIED") && !startRes.startsWith("EXIT")) {
+                registerActiveSession(entry, profile, launchedWithPrivileged = true)
+                return@withContext LaunchOutcome(
+                    success = true,
+                    usedPrivilegedEngine = true,
+                    message = "已通过${engineName}兜底拉起 ${entry.label}",
+                )
+            }
+        }
+
+        LaunchOutcome(
+            success = false,
+            usedPrivilegedEngine = false,
+            message = "启动失败：${panelResult.exceptionOrNull()?.localizedMessage ?: "未找到入口 Activity"}",
+        )
     }
 
     private fun launchViaPanelWrapper(
@@ -390,25 +418,28 @@ class ShizukuCompatBridge(
         profile: AppCompatProfile,
         cleanMode: PreLaunchCleanMode,
     ): Result<Unit> = runCatching {
-        val launchIntent = Intent(Intent.ACTION_MAIN).apply {
-            addCategory(Intent.CATEGORY_LAUNCHER)
-            component = entry.launchComponent
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (cleanMode != PreLaunchCleanMode.NONE) {
-                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(entry.packageName)
+            ?: Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                component = entry.launchComponent
             }
+
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (cleanMode != PreLaunchCleanMode.NONE) {
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         }
 
-        val options = ActivityOptions.makeBasic()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && profile.forceFreeformWindow) {
-            val bounds = computeLaunchBounds(profile.aspectPreset)
-            options.setLaunchBounds(bounds)
+            val options = ActivityOptions.makeBasic()
+            options.setLaunchBounds(computeLaunchBounds(profile.aspectPreset))
+            context.startActivity(launchIntent, options.toBundle())
+        } else {
+            context.startActivity(launchIntent)
         }
 
-        context.startActivity(launchIntent, options.toBundle())
         appendLog(
-            command = "Layer1.startActivity(${profile.aspectPreset.ratioText}, freeform=${profile.forceFreeformWindow}) -> ${entry.packageName}",
-            result = "Launched via Layer-1 Panel Wrapper",
+            command = "HorizonPanel.startActivity(freeform=${profile.forceFreeformWindow}) -> ${entry.packageName}",
+            result = "Launched cleanly inside Horizon OS 2D Panel",
             isSuccess = true,
         )
     }
@@ -447,11 +478,16 @@ class ShizukuCompatBridge(
     }
 
     suspend fun captureCrashLogs(): String = withContext(Dispatchers.IO) {
+        if (!hasAnyPrivilegedEngine && standaloneEngine.shouldAutoReconnect) {
+            ensureStandaloneReady()
+        }
         if (hasAnyPrivilegedEngine) {
             val dump = execPrivileged(arrayOf("logcat", "-d", "-b", "crash", "-t", "60"))
             _lastCrashDump.value = dump
             if (dump == "OK" || dump.isBlank()) {
                 "系统 crash 缓冲区暂无新的崩溃堆栈（可能是黑屏卡死或非 Java 闪退）"
+            } else if (dump.contains("Looper\$Observer.messageDispatchStarting", ignoreCase = true)) {
+                "已确诊：Horizon OS 魔改 Looper\$Observer 与应用 APM 监控冲突！请使用「清存储冷启动」绕过"
             } else {
                 "已捕获最近 60 行系统闪退日志，可点击复制发给我精准定位"
             }
@@ -463,6 +499,9 @@ class ShizukuCompatBridge(
     }
 
     suspend fun resetDisplayDpi(): String = withContext(Dispatchers.IO) {
+        if (!hasAnyPrivilegedEngine && standaloneEngine.shouldAutoReconnect) {
+            ensureStandaloneReady()
+        }
         if (hasAnyPrivilegedEngine) {
             execPrivileged(arrayOf("wm", "density", "reset"))
         } else {
@@ -478,6 +517,9 @@ class ShizukuCompatBridge(
             _activeSession.value = null
         }
 
+        if (!hasAnyPrivilegedEngine && standaloneEngine.shouldAutoReconnect) {
+            ensureStandaloneReady()
+        }
         if (hasAnyPrivilegedEngine) {
             val stopRes = execPrivileged(arrayOf("am", "force-stop", packageName))
             execPrivileged(arrayOf("wm", "density", "reset"))
@@ -512,13 +554,15 @@ class ShizukuCompatBridge(
 
     private suspend fun execPrivileged(args: Array<String>): String {
         val cmdText = args.joinToString(" ")
-        if (standaloneEngine.isConnected) {
+        if (standaloneEngine.isConnected || standaloneEngine.shouldAutoReconnect) {
             val res = standaloneEngine.execWhitelistedShell(args).getOrElse { err ->
                 "ERROR: ${err.message}"
             }
             val ok = !res.startsWith("ERROR") && !res.startsWith("DENIED") && !res.startsWith("EXIT")
             appendLog("[独立引擎] $cmdText", res, ok)
-            return res
+            if (ok || shellService == null) {
+                return res
+            }
         }
 
         val service = shellService ?: return "ERROR: no privileged engine connected"

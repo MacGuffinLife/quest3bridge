@@ -16,11 +16,11 @@ android {
     applicationId = "com.aistudio.questbridge.qxmvkp"
     minSdk = 24
     targetSdk = 37
-    versionCode = 3
-    versionName = "1.3.0"
+    versionCode = 4
+    versionName = "1.3.1"
 
     val ciRunNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull
-    val buildLabel = if (ciRunNumber != null) "CI #$ciRunNumber" else "Build 3"
+    val buildLabel = if (ciRunNumber != null) "CI #$ciRunNumber" else "Build 4"
     buildConfigField("String", "BUILD_LABEL", "\"$buildLabel\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

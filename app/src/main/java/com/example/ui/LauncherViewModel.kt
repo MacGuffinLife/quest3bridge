@@ -94,11 +94,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         QuestBridgeDatabase.getInstance(application).appProfileDao(),
     )
     private val sessionControlManager = SessionControlManager(application)
-    val bridge = ShizukuCompatBridge(application, sessionControlManager).also {
-        BridgeHolder.bridge = it
-    }
+    val bridge = BridgeHolder.getOrCreate(application)
 
-    private val _uiState = MutableStateFlow(LauncherUiState())
+    private val _uiState = MutableStateFlow(
+        LauncherUiState(standaloneStatus = bridge.standaloneStatus.value),
+    )
     val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
 
     private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -114,6 +114,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         observeEngineFlows()
         observeProfiles()
         scanInstalledApps()
+        viewModelScope.launch {
+            bridge.ensureStandaloneReady()
+        }
     }
 
     private fun observeEngineFlows() {
@@ -199,6 +202,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun refreshEnvironment() {
         _uiState.update { it.copy(environment = scanner.inspectDeviceEnvironment()) }
         bridge.refreshStatus()
+    }
+
+    fun onAppResumed() {
+        refreshEnvironment()
+        viewModelScope.launch {
+            bridge.ensureStandaloneReady()
+        }
     }
 
     fun selectDestination(destination: LauncherDestination) {
@@ -332,7 +342,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     override fun onCleared() {
-        bridge.stopObserving()
+        // Keep process-singleton standalone ADB socket & heartbeat alive across Activity/ViewModel lifecycles
         super.onCleared()
     }
 }

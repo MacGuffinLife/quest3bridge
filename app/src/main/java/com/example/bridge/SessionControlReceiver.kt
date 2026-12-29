@@ -58,4 +58,13 @@ class SessionControlReceiver : BroadcastReceiver() {
 object BridgeHolder {
     @Volatile
     var bridge: ShizukuCompatBridge? = null
+
+    fun getOrCreate(context: Context): ShizukuCompatBridge {
+        return bridge ?: synchronized(this) {
+            bridge ?: ShizukuCompatBridge(
+                context = context.applicationContext,
+                sessionControlManager = SessionControlManager(context.applicationContext),
+            ).also { bridge = it }
+        }
+    }
 }

@@ -76,10 +76,11 @@ fun ShizukuEngineScreen(
     val standalone = state.standaloneStatus
     val isStandaloneConnected = standalone.state == StandaloneAdbState.CONNECTED
     val isStandaloneBusy = standalone.state == StandaloneAdbState.CONNECTING ||
+        standalone.state == StandaloneAdbState.RECONNECTING ||
         standalone.state == StandaloneAdbState.AWAITING_AUTHORIZATION
 
-    var hostInput by remember { mutableStateOf(standalone.host) }
-    var portInput by remember { mutableStateOf(standalone.port.toString()) }
+    var hostInput by remember(standalone.host) { mutableStateOf(standalone.host) }
+    var portInput by remember(standalone.port) { mutableStateOf(standalone.port.toString()) }
 
     val standaloneAccent = when (standalone.state) {
         StandaloneAdbState.CONNECTED -> EmeraldLossless
@@ -158,8 +159,9 @@ fun ShizukuEngineScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = when (standalone.state) {
-                                    StandaloneAdbState.CONNECTED -> "内置独立引擎已就绪（UID 2000）"
+                                    StandaloneAdbState.CONNECTED -> "内置独立引擎已就绪（UID 2000 · 心跳保活中）"
                                     StandaloneAdbState.CONNECTING -> "正在直连本机 ADB 端口…"
+                                    StandaloneAdbState.RECONNECTING -> "检测到后台断线，正在自动秒连…"
                                     StandaloneAdbState.AWAITING_AUTHORIZATION -> "等待 Quest 3 弹窗点击「始终允许」…"
                                     StandaloneAdbState.FAILED -> "本地端口未开启或连接失败"
                                     StandaloneAdbState.DISCONNECTED -> "独立引擎待连接（推荐，可卸载 Shizuku）"
@@ -172,6 +174,32 @@ fun ShizukuEngineScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            if (standalone.autoReconnectEnabled || !standalone.lastDisconnectReason.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (standalone.autoReconnectEnabled) {
+                                        SmallSpecBadge(
+                                            text = if (standalone.reconnectCount > 0) {
+                                                "断线自动秒连 · 已恢复 ${standalone.reconnectCount} 次"
+                                            } else {
+                                                "20s 心跳保活 + 断线自动秒连"
+                                            },
+                                            bg = EmeraldContainer,
+                                            fg = EmeraldLossless,
+                                        )
+                                    }
+                                    if (!standalone.lastDisconnectReason.isNullOrBlank()) {
+                                        SmallSpecBadge(
+                                            text = "上次中断：${standalone.lastDisconnectReason}",
+                                            bg = AmberContainer,
+                                            fg = AmberGms,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
