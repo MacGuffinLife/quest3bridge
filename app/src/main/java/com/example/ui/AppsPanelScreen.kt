@@ -1,6 +1,5 @@
 package com.example.ui
 
-import android.graphics.drawable.Drawable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -25,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
@@ -61,22 +61,24 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.drawable.toBitmap
 import com.example.R
 import com.example.bridge.ActiveSessionInfo
+import com.example.data.AppIconCache
 import com.example.data.CompatStrategy
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberGms
@@ -88,6 +90,7 @@ import com.example.ui.theme.EmeraldLossless
 @Composable
 fun AppsPanelScreen(
     state: LauncherUiState,
+    gridState: LazyGridState,
     isWidePanel: Boolean,
     onSearchChange: (String) -> Unit,
     onFilterSelect: (AppFilterMode) -> Unit,
@@ -158,8 +161,10 @@ fun AppsPanelScreen(
                 }
 
                 SpatialAppTileGrid(
+                    gridState = gridState,
                     isScanning = state.isScanning,
                     visibleApps = visibleApps,
+                    launchingPackage = state.launchingPackage,
                     minTileSizeDp = 210,
                     onLaunchApp = onLaunchApp,
                     onConfigureApp = onConfigureApp,
@@ -231,8 +236,10 @@ fun AppsPanelScreen(
             }
 
             SpatialAppTileGrid(
+                gridState = gridState,
                 isScanning = state.isScanning,
                 visibleApps = visibleApps,
+                launchingPackage = state.launchingPackage,
                 minTileSizeDp = 240,
                 onLaunchApp = onLaunchApp,
                 onConfigureApp = onConfigureApp,
@@ -252,10 +259,21 @@ private fun HorizonLibrarySidebar(
     onForceStopActive: () -> Unit,
     onDismissSession: () -> Unit,
 ) {
-    val allCount = state.allApps.count { state.showSystemApps || !it.app.isSystemApp || it.app.hasBuiltInRule || it.profile.isFavorite }
-    val matchedCount = state.allApps.count { it.app.hasBuiltInRule || it.isCustomized }
-    val gmsCount = state.allApps.count { it.profile.strategy == CompatStrategy.GMS_MICROG_GUIDE }
-    val favCount = state.allApps.count { it.profile.isFavorite }
+    val (allCount, matchedCount, gmsCount, favCount) = remember(state.allApps, state.showSystemApps) {
+        var all = 0
+        var matched = 0
+        var gms = 0
+        var fav = 0
+        for (item in state.allApps) {
+            if (state.showSystemApps || !item.app.isSystemApp || item.app.hasBuiltInRule || item.profile.isFavorite) {
+                all++
+            }
+            if (item.app.hasBuiltInRule || item.isCustomized) matched++
+            if (item.profile.strategy == CompatStrategy.GMS_MICROG_GUIDE) gms++
+            if (item.profile.isFavorite) fav++
+        }
+        intArrayOf(all, matched, gms, fav)
+    }
 
     Column(
         modifier = Modifier
@@ -479,8 +497,10 @@ private fun SpatialSearchField(
 
 @Composable
 private fun SpatialAppTileGrid(
+    gridState: LazyGridState,
     isScanning: Boolean,
     visibleApps: List<AppWithProfile>,
+    launchingPackage: String?,
     minTileSizeDp: Int,
     onLaunchApp: (AppWithProfile) -> Unit,
     onConfigureApp: (AppWithProfile) -> Unit,
@@ -488,6 +508,7 @@ private fun SpatialAppTileGrid(
     modifier: Modifier = Modifier,
 ) {
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Adaptive(minSize = minTileSizeDp.dp),
         modifier = modifier
             .fillMaxSize()
@@ -550,9 +571,13 @@ private fun SpatialAppTileGrid(
             items(
                 items = visibleApps,
                 key = { it.app.packageName },
+                contentType = { "app_tile" },
             ) { item ->
+                val isThisLaunching = launchingPackage == item.app.packageName
                 HorizonSpatialAppTile(
                     item = item,
+                    isLaunching = isThisLaunching,
+                    launchEnabled = launchingPackage == null,
                     onLaunch = { onLaunchApp(item) },
                     onConfigure = { onConfigureApp(item) },
                     onToggleFavorite = { onToggleFavorite(item) },
@@ -565,6 +590,8 @@ private fun SpatialAppTileGrid(
 @Composable
 private fun HorizonSpatialAppTile(
     item: AppWithProfile,
+    isLaunching: Boolean,
+    launchEnabled: Boolean,
     onLaunch: () -> Unit,
     onConfigure: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -577,22 +604,16 @@ private fun HorizonSpatialAppTile(
         CompatStrategy.GMS_MICROG_GUIDE -> AmberContainer to AmberGms
     }
 
+    val borderColor = if (item.app.hasBuiltInRule || item.isCustomized) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+    } else {
+        Color(0x28FFFFFF)
+    }
+
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = Color(0x261E293B),
-        border = BorderStroke(
-            width = 1.dp,
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    if (item.app.hasBuiltInRule || item.isCustomized) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                    } else {
-                        Color(0x33FFFFFF)
-                    },
-                    Color(0x14FFFFFF),
-                ),
-            ),
-        ),
+        border = BorderStroke(1.dp, borderColor),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("app_card_${item.app.packageName}"),
@@ -607,7 +628,7 @@ private fun HorizonSpatialAppTile(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SpatialAppIcon(
-                    drawable = item.app.icon,
+                    packageName = item.app.packageName,
                     contentDescription = stringResource(R.string.cd_app_icon, item.app.label),
                 )
                 Spacer(modifier = Modifier.width(10.dp))
@@ -696,19 +717,30 @@ private fun HorizonSpatialAppTile(
 
                 Button(
                     onClick = onLaunch,
+                    enabled = launchEnabled,
                     modifier = Modifier
                         .weight(1.15f)
                         .testTag("launch_btn_${item.app.packageName}"),
                     shape = CircleShape,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text("启动", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    if (isLaunching) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("启动中", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text("启动", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    }
                 }
             }
         }
@@ -808,11 +840,15 @@ private fun ActiveSessionCompactBar(
 
 @Composable
 private fun SpatialAppIcon(
-    drawable: Drawable?,
+    packageName: String,
     contentDescription: String,
 ) {
-    val bitmap = remember(drawable) {
-        runCatching { drawable?.toBitmap(width = 96, height = 96)?.asImageBitmap() }.getOrNull()
+    val context = LocalContext.current
+    val cached = remember(packageName) { AppIconCache.getCached(packageName) }
+    val bitmap by produceState<ImageBitmap?>(initialValue = cached, key1 = packageName) {
+        if (value == null) {
+            value = AppIconCache.getOrLoad(context, packageName)
+        }
     }
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -820,9 +856,10 @@ private fun SpatialAppIcon(
         border = BorderStroke(1.dp, Color(0x2EFFFFFF)),
         modifier = Modifier.size(46.dp),
     ) {
-        if (bitmap != null) {
+        val currentBitmap = bitmap
+        if (currentBitmap != null) {
             Image(
-                bitmap = bitmap,
+                bitmap = currentBitmap,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

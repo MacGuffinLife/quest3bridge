@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
+import androidx.compose.runtime.Immutable
 import com.example.BuildConfig
 import com.example.data.AppCompatProfile
 import com.example.data.AspectPreset
@@ -38,6 +39,7 @@ enum class ShizukuEngineState {
     READY,
 }
 
+@Immutable
 data class BridgeCommandLog(
     val id: Long = System.nanoTime(),
     val timestamp: String = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date()),
@@ -46,6 +48,7 @@ data class BridgeCommandLog(
     val isSuccess: Boolean,
 )
 
+@Immutable
 data class ActiveSessionInfo(
     val packageName: String,
     val displayName: String,
@@ -303,7 +306,7 @@ class ShizukuCompatBridge(
                 PreLaunchCleanMode.NONE -> Unit
                 PreLaunchCleanMode.FORCE_STOP_COLD -> {
                     execPrivileged(arrayOf("am", "force-stop", entry.packageName))
-                    delay(200L)
+                    delay(120L)
                 }
                 PreLaunchCleanMode.CLEAR_CACHE_ONLY -> {
                     execPrivileged(arrayOf("am", "force-stop", entry.packageName))
@@ -315,13 +318,13 @@ class ShizukuCompatBridge(
                             isSuccess = false,
                         )
                     }
-                    delay(280L)
+                    delay(180L)
                 }
                 PreLaunchCleanMode.CLEAR_ALL_DATA -> {
                     execPrivileged(arrayOf("am", "force-stop", entry.packageName))
                     execPrivileged(arrayOf("pm", "clear", entry.packageName))
-                    // Critical settle delay so PackageManager finishes recreating clean app data dir
-                    delay(480L)
+                    // Settle delay so PackageManager finishes recreating clean app data dir
+                    delay(360L)
                 }
             }
 

@@ -2,6 +2,7 @@ package com.example.bridge
 
 import android.content.Context
 import android.util.Base64
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -46,6 +47,7 @@ enum class StandaloneAdbState {
     FAILED,
 }
 
+@Immutable
 data class StandaloneEngineStatus(
     val state: StandaloneAdbState = StandaloneAdbState.DISCONNECTED,
     val host: String = DEFAULT_HOST,

@@ -1,5 +1,6 @@
 package com.example.data
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -75,6 +76,7 @@ enum class PreLaunchCleanMode(
     ),
 }
 
+@Immutable
 @Entity(tableName = "app_compat_profiles")
 data class AppCompatProfile(
     @PrimaryKey val packageName: String,

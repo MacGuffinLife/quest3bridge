@@ -2,15 +2,14 @@ package com.example.ui
 
 import android.app.Application
 import android.content.Intent
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.bridge.ActiveSessionInfo
 import com.example.bridge.BridgeCommandLog
 import com.example.bridge.BridgeHolder
 import com.example.bridge.SessionControlManager
-import com.example.bridge.ShizukuCompatBridge
 import com.example.bridge.ShizukuEngineState
-import com.example.bridge.StandaloneAdbState
 import com.example.bridge.StandaloneEngineStatus
 import com.example.data.AppCompatProfile
 import com.example.data.AppProfileRepository
@@ -21,6 +20,7 @@ import com.example.data.InstalledAppEntry
 import com.example.data.InstalledAppScanner
 import com.example.data.PreLaunchCleanMode
 import com.example.data.QuestBridgeDatabase
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class AppFilterMode {
     ALL,
@@ -45,6 +46,7 @@ enum class LauncherDestination {
     DIAGNOSTICS,
 }
 
+@Immutable
 data class AppWithProfile(
     val app: InstalledAppEntry,
     val profile: AppCompatProfile,
@@ -67,6 +69,7 @@ data class LauncherUiState(
     val lastCrashDump: String? = null,
     val environment: DeviceEnvironmentSnapshot? = null,
     val editingTarget: AppWithProfile? = null,
+    val launchingPackage: String? = null,
 ) {
     val filteredApps: List<AppWithProfile>
         get() = allApps.filter { item ->
@@ -156,36 +159,46 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.savedProfiles.collectLatest { savedList ->
                 cachedSavedProfiles = savedList.associateBy { it.packageName }
-                rebuildMergedApps(savedList)
+                if (cachedInstalledApps.isNotEmpty()) {
+                    rebuildMergedApps(savedList)
+                } else {
+                    _uiState.update { it.copy(savedProfiles = savedList) }
+                }
             }
         }
     }
 
     fun scanInstalledApps() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isScanning = true) }
+            if (cachedInstalledApps.isEmpty()) {
+                _uiState.update { it.copy(isScanning = true) }
+            }
             cachedInstalledApps = scanner.scanLaunchableApps()
-            refreshEnvironment()
             rebuildMergedApps(cachedSavedProfiles.values.toList())
             _uiState.update { it.copy(isScanning = false) }
+            refreshEnvironment()
         }
     }
 
-    private fun rebuildMergedApps(savedList: List<AppCompatProfile>) {
-        val merged = cachedInstalledApps.map { app ->
-            val saved = cachedSavedProfiles[app.packageName]
-            val profile = saved ?: BuiltInCompatRules.defaultProfileFor(app.packageName, app.label)
-            AppWithProfile(
-                app = app,
-                profile = profile,
-                isCustomized = saved != null,
+    private suspend fun rebuildMergedApps(savedList: List<AppCompatProfile>) {
+        val installedSnapshot = cachedInstalledApps
+        val savedMapSnapshot = cachedSavedProfiles
+        val merged = withContext(Dispatchers.Default) {
+            installedSnapshot.map { app ->
+                val saved = savedMapSnapshot[app.packageName]
+                val profile = saved ?: BuiltInCompatRules.defaultProfileFor(app.packageName, app.label)
+                AppWithProfile(
+                    app = app,
+                    profile = profile,
+                    isCustomized = saved != null,
+                )
+            }.sortedWith(
+                compareByDescending<AppWithProfile> { it.profile.isFavorite }
+                    .thenByDescending { it.profile.lastLaunchedAt }
+                    .thenByDescending { it.app.hasBuiltInRule || it.isCustomized }
+                    .thenBy { it.app.label.lowercase() },
             )
-        }.sortedWith(
-            compareByDescending<AppWithProfile> { it.profile.isFavorite }
-                .thenByDescending { it.profile.lastLaunchedAt }
-                .thenByDescending { it.app.hasBuiltInRule || it.isCustomized }
-                .thenBy { it.app.label.lowercase() },
-        )
+        }
 
         _uiState.update { state ->
             val updatedEditing = state.editingTarget?.let { target ->
@@ -200,13 +213,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun refreshEnvironment() {
-        _uiState.update { it.copy(environment = scanner.inspectDeviceEnvironment()) }
-        bridge.refreshStatus()
+        viewModelScope.launch(Dispatchers.IO) {
+            val env = scanner.inspectDeviceEnvironment()
+            bridge.refreshStatus()
+            _uiState.update { it.copy(environment = env) }
+        }
     }
 
     fun onAppResumed() {
         refreshEnvironment()
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             bridge.ensureStandaloneReady()
         }
     }
@@ -258,23 +274,34 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun launchWrapped(item: AppWithProfile) {
+        if (_uiState.value.launchingPackage != null) return
         viewModelScope.launch {
-            val outcome = bridge.launchWrappedApp(item.app, item.profile)
-            if (outcome.success) {
-                repository.recordLaunch(item.profile)
+            _uiState.update { it.copy(launchingPackage = item.app.packageName) }
+            try {
+                val outcome = bridge.launchWrappedApp(item.app, item.profile)
+                if (outcome.success) {
+                    repository.recordLaunch(item.profile)
+                }
+                _snackbarEvents.tryEmit(outcome.message)
+            } finally {
+                _uiState.update { it.copy(launchingPackage = null) }
             }
-            _snackbarEvents.tryEmit(outcome.message)
         }
     }
 
     fun launchWithCleanOverride(item: AppWithProfile, mode: PreLaunchCleanMode) {
+        if (_uiState.value.launchingPackage != null) return
         viewModelScope.launch {
-            _uiState.update { it.copy(editingTarget = null) }
-            val outcome = bridge.launchWrappedApp(item.app, item.profile, overrideCleanMode = mode)
-            if (outcome.success) {
-                repository.recordLaunch(item.profile)
+            _uiState.update { it.copy(editingTarget = null, launchingPackage = item.app.packageName) }
+            try {
+                val outcome = bridge.launchWrappedApp(item.app, item.profile, overrideCleanMode = mode)
+                if (outcome.success) {
+                    repository.recordLaunch(item.profile)
+                }
+                _snackbarEvents.tryEmit(outcome.message)
+            } finally {
+                _uiState.update { it.copy(launchingPackage = null) }
             }
-            _snackbarEvents.tryEmit(outcome.message)
         }
     }
 

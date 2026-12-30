@@ -12,7 +12,6 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -37,6 +36,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.BuildConfig
 import com.example.R
 import com.example.bridge.ActiveSessionInfo
@@ -152,6 +153,7 @@ private val spatialDockItems = listOf(
 fun QuestBridgeApp(viewModel: LauncherViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val appsGridState = rememberLazyGridState()
     val context = LocalContext.current
     var isExpandedCinemaPanel by remember { mutableStateOf(true) }
 
@@ -202,10 +204,18 @@ fun QuestBridgeApp(viewModel: LauncherViewModel) {
         null
     }
 
+    val envImageRequest = remember(context) {
+        ImageRequest.Builder(context)
+            .data(R.drawable.img_horizon_home_env_1798263627666)
+            .allowRgb565(true)
+            .crossfade(false)
+            .build()
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        // Meta Quest 3 Horizon Home Spatial Environment Backdrop
+        // Meta Quest 3 Horizon Home Spatial Environment Backdrop (RGB565 for half GPU texture memory)
         AsyncImage(
-            model = R.drawable.img_horizon_home_env_1798263627666,
+            model = envImageRequest,
             contentDescription = null,
             placeholder = envPreviewPainter,
             error = envPreviewPainter,
@@ -273,17 +283,7 @@ fun QuestBridgeApp(viewModel: LauncherViewModel) {
                             .widthIn(max = 1120.dp),
                         shape = RoundedCornerShape(26.dp),
                         color = Color(0xD80D1422),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0x4DFFFFFF),
-                                    Color(0x1A7DD3FC),
-                                    Color(0x14FFFFFF),
-                                ),
-                            ),
-                        ),
-                        shadowElevation = 18.dp,
+                        border = BorderStroke(1.dp, Color(0x38FFFFFF)),
                     ) {
                         Column(modifier = Modifier.fillMaxSize()) {
                             // Horizon OS Panel Top Header Strip
@@ -307,54 +307,49 @@ fun QuestBridgeApp(viewModel: LauncherViewModel) {
                                     .background(Color(0x1FFFFFFF)),
                             )
 
-                            // Main Spatial Content Body
+                            // Main Spatial Content Body (instant switch avoids double-composing LazyGrids during Crossfade)
                             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                Crossfade(
-                                    targetState = uiState.destination,
-                                    animationSpec = tween(200),
-                                    label = "horizon_panel_content",
-                                ) { dest ->
-                                    when (dest) {
-                                        LauncherDestination.APPS -> AppsPanelScreen(
-                                            state = uiState,
-                                            isWidePanel = isWideViewport,
-                                            onSearchChange = viewModel::updateSearchQuery,
-                                            onFilterSelect = viewModel::selectFilter,
-                                            onToggleSystemApps = viewModel::toggleShowSystemApps,
-                                            onLaunchApp = launchWithNotificationCheck,
-                                            onConfigureApp = viewModel::openProfileEditor,
-                                            onToggleFavorite = viewModel::toggleFavorite,
-                                            onResetDpi = viewModel::resetDisplayDpi,
-                                            onForceStopActive = viewModel::forceStopActiveSession,
-                                            onDismissSession = viewModel::dismissActiveSession,
-                                        )
+                                when (uiState.destination) {
+                                    LauncherDestination.APPS -> AppsPanelScreen(
+                                        state = uiState,
+                                        gridState = appsGridState,
+                                        isWidePanel = isWideViewport,
+                                        onSearchChange = viewModel::updateSearchQuery,
+                                        onFilterSelect = viewModel::selectFilter,
+                                        onToggleSystemApps = viewModel::toggleShowSystemApps,
+                                        onLaunchApp = launchWithNotificationCheck,
+                                        onConfigureApp = viewModel::openProfileEditor,
+                                        onToggleFavorite = viewModel::toggleFavorite,
+                                        onResetDpi = viewModel::resetDisplayDpi,
+                                        onForceStopActive = viewModel::forceStopActiveSession,
+                                        onDismissSession = viewModel::dismissActiveSession,
+                                    )
 
-                                        LauncherDestination.PROFILES -> CompatProfilesScreen(
-                                            state = uiState,
-                                            onConfigureApp = viewModel::openProfileEditor,
-                                            onResetProfile = viewModel::resetProfile,
-                                            onLaunchApp = launchWithNotificationCheck,
-                                        )
+                                    LauncherDestination.PROFILES -> CompatProfilesScreen(
+                                        state = uiState,
+                                        onConfigureApp = viewModel::openProfileEditor,
+                                        onResetProfile = viewModel::resetProfile,
+                                        onLaunchApp = launchWithNotificationCheck,
+                                    )
 
-                                        LauncherDestination.ENGINE -> ShizukuEngineScreen(
-                                            state = uiState,
-                                            onConnectStandalone = viewModel::connectStandaloneEngine,
-                                            onDisconnectStandalone = viewModel::disconnectStandaloneEngine,
-                                            onRequestAuth = viewModel::requestShizukuAuthorization,
-                                            onRefreshStatus = viewModel::refreshEnvironment,
-                                            onOpenShizuku = viewModel::openShizukuApp,
-                                            onResetDpi = viewModel::resetDisplayDpi,
-                                            onCaptureCrashLogs = viewModel::captureCrashLogs,
-                                            onCopyCommand = copyToClipboard,
-                                        )
+                                    LauncherDestination.ENGINE -> ShizukuEngineScreen(
+                                        state = uiState,
+                                        onConnectStandalone = viewModel::connectStandaloneEngine,
+                                        onDisconnectStandalone = viewModel::disconnectStandaloneEngine,
+                                        onRequestAuth = viewModel::requestShizukuAuthorization,
+                                        onRefreshStatus = viewModel::refreshEnvironment,
+                                        onOpenShizuku = viewModel::openShizukuApp,
+                                        onResetDpi = viewModel::resetDisplayDpi,
+                                        onCaptureCrashLogs = viewModel::captureCrashLogs,
+                                        onCopyCommand = copyToClipboard,
+                                    )
 
-                                        LauncherDestination.DIAGNOSTICS -> DiagnosticsScreen(
-                                            state = uiState,
-                                            onRefreshEnvironment = viewModel::refreshEnvironment,
-                                            onOpenEngineTab = { viewModel.selectDestination(LauncherDestination.ENGINE) },
-                                            onCopyCommand = copyToClipboard,
-                                        )
-                                    }
+                                    LauncherDestination.DIAGNOSTICS -> DiagnosticsScreen(
+                                        state = uiState,
+                                        onRefreshEnvironment = viewModel::refreshEnvironment,
+                                        onOpenEngineTab = { viewModel.selectDestination(LauncherDestination.ENGINE) },
+                                        onCopyCommand = copyToClipboard,
+                                    )
                                 }
                             }
                         }
@@ -382,9 +377,10 @@ fun QuestBridgeApp(viewModel: LauncherViewModel) {
 
     val editingTarget = uiState.editingTarget
     if (editingTarget != null) {
+        val adbScript = remember(editingTarget) { viewModel.buildAdbScriptFor(editingTarget) }
         ProfileEditorSheet(
             item = editingTarget,
-            adbScript = viewModel.buildAdbScriptFor(editingTarget),
+            adbScript = adbScript,
             onDismiss = viewModel::closeProfileEditor,
             onSave = viewModel::saveProfile,
             onResetDefault = {

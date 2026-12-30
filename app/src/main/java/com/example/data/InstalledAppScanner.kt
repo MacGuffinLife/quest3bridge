@@ -5,21 +5,21 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.graphics.drawable.Drawable
 import android.os.Build
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+@Immutable
 data class InstalledAppEntry(
     val packageName: String,
     val label: String,
-    val versionName: String,
     val launchComponent: ComponentName,
     val isSystemApp: Boolean,
     val hasBuiltInRule: Boolean,
-    val icon: Drawable?,
 )
 
+@Immutable
 data class DeviceEnvironmentSnapshot(
     val manufacturer: String,
     val model: String,
@@ -36,6 +36,11 @@ data class DeviceEnvironmentSnapshot(
 
 class InstalledAppScanner(private val context: Context) {
 
+    /**
+     * Fast launcher app scan on Dispatchers.IO:
+     * Avoids eager per-app Drawable decoding and unused getPackageInfo() Binder IPCs;
+     * icons are lazily decoded and cached off the main thread by AppIconCache.
+     */
     suspend fun scanLaunchableApps(): List<InstalledAppEntry> = withContext(Dispatchers.IO) {
         val pm = context.packageManager
         val selfPackage = context.packageName
@@ -53,44 +58,40 @@ class InstalledAppScanner(private val context: Context) {
             pm.queryIntentActivities(launcherIntent, PackageManager.MATCH_ALL)
         }
 
-        val seenPackages = HashSet<String>()
-        resolved.mapNotNull { info ->
-            val activityInfo = info.activityInfo ?: return@mapNotNull null
-            val pkg = activityInfo.packageName ?: return@mapNotNull null
-            if (pkg == selfPackage || !seenPackages.add(pkg)) return@mapNotNull null
+        val seenPackages = HashSet<String>(resolved.size)
+        val entries = ArrayList<InstalledAppEntry>(resolved.size)
+
+        for (info in resolved) {
+            val activityInfo = info.activityInfo ?: continue
+            val pkg = activityInfo.packageName ?: continue
+            if (pkg == selfPackage || !seenPackages.add(pkg)) continue
 
             val appInfo = activityInfo.applicationInfo
             val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
                 (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
 
             val label = runCatching { info.loadLabel(pm).toString() }.getOrDefault(pkg)
-            val icon = runCatching { info.loadIcon(pm) }.getOrNull()
-            val versionName = runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0)).versionName
-                } else {
-                    @Suppress("DEPRECATION")
-                    pm.getPackageInfo(pkg, 0).versionName
-                }
-            }.getOrNull().orEmpty().ifBlank { "1.0" }
 
-            InstalledAppEntry(
-                packageName = pkg,
-                label = label,
-                versionName = versionName,
-                launchComponent = ComponentName(pkg, activityInfo.name),
-                isSystemApp = isSystem,
-                hasBuiltInRule = BuiltInCompatRules.matchTemplate(pkg) != null,
-                icon = icon,
+            entries.add(
+                InstalledAppEntry(
+                    packageName = pkg,
+                    label = label,
+                    launchComponent = ComponentName(pkg, activityInfo.name),
+                    isSystemApp = isSystem,
+                    hasBuiltInRule = BuiltInCompatRules.matchTemplate(pkg) != null,
+                ),
             )
-        }.sortedWith(
+        }
+
+        entries.sortWith(
             compareByDescending<InstalledAppEntry> { it.hasBuiltInRule }
                 .thenBy { it.isSystemApp }
                 .thenBy { it.label.lowercase() },
         )
+        entries
     }
 
-    fun inspectDeviceEnvironment(): DeviceEnvironmentSnapshot {
+    suspend fun inspectDeviceEnvironment(): DeviceEnvironmentSnapshot = withContext(Dispatchers.IO) {
         val pm = context.packageManager
         val metrics = context.resources.displayMetrics
         val manufacturer = Build.MANUFACTURER.orEmpty()
@@ -99,7 +100,7 @@ class InstalledAppScanner(private val context: Context) {
             manufacturer.contains("Meta", ignoreCase = true) ||
             model.contains("Quest", ignoreCase = true)
 
-        return DeviceEnvironmentSnapshot(
+        DeviceEnvironmentSnapshot(
             manufacturer = manufacturer.ifBlank { "Android" },
             model = model.ifBlank { "Device" },
             androidVersion = Build.VERSION.RELEASE.orEmpty(),

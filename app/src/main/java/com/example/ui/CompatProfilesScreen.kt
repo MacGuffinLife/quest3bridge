@@ -29,6 +29,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,7 +51,16 @@ fun CompatProfilesScreen(
     onResetProfile: (String, String) -> Unit,
     onLaunchApp: (AppWithProfile) -> Unit,
 ) {
-    val installedByPkg = state.allApps.associateBy { it.app.packageName }
+    val installedByPkg = remember(state.allApps) {
+        state.allApps.associateBy { it.app.packageName }
+    }
+    val matchedByRulePrefix = remember(state.allApps) {
+        BuiltInCompatRules.allTemplates.associate { rule ->
+            rule.packagePrefix to state.allApps.firstOrNull {
+                it.app.packageName == rule.packagePrefix || it.app.packageName.startsWith("${rule.packagePrefix}.")
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -218,9 +228,7 @@ fun CompatProfilesScreen(
         }
 
         items(BuiltInCompatRules.allTemplates, key = { it.packagePrefix }) { rule ->
-            val matchedInstalled = state.allApps.firstOrNull {
-                it.app.packageName == rule.packagePrefix || it.app.packageName.startsWith("${rule.packagePrefix}.")
-            }
+            val matchedInstalled = matchedByRulePrefix[rule.packagePrefix]
             BuiltInRuleCard(
                 rule = rule,
                 isInstalled = matchedInstalled != null,

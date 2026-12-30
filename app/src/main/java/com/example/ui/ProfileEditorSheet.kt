@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,9 +14,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
@@ -95,46 +95,48 @@ fun ProfileEditorSheet(
         containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp)
                 .testTag("profile_editor_sheet"),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.app.label,
-                        style = MaterialTheme.typography.headlineSmall,
-                    )
-                    Text(
-                        text = item.app.packageName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("close_profile_sheet_button"),
+            item(key = "sheet_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.cd_close_sheet),
-                        modifier = Modifier.size(22.dp),
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.app.label,
+                            style = MaterialTheme.typography.headlineSmall,
+                        )
+                        Text(
+                            text = item.app.packageName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("close_profile_sheet_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.cd_close_sheet),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
             }
 
             // 0. Pre-Launch Recovery / Clean Mode (Dedicated Fix for Second-Launch Failures like 红果短剧)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "sheet_clean_mode") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "启动前防闪退清理（专治二次打不开 / 仅清存储可开）",
                     style = MaterialTheme.typography.titleSmall,
@@ -189,10 +191,12 @@ fun ProfileEditorSheet(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("立即清除存储并冷启动（红果短剧等顽固 App 一键急救）")
                 }
+                }
             }
 
             // 1. Strategy Selector
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "sheet_strategy") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = stringResource(R.string.profile_strategy_label),
                     style = MaterialTheme.typography.titleSmall,
@@ -229,10 +233,12 @@ fun ProfileEditorSheet(
                         }
                     }
                 }
+                }
             }
 
             // 2. Aspect Ratio Selector
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "sheet_aspect") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = stringResource(R.string.profile_aspect_label),
                     style = MaterialTheme.typography.titleSmall,
@@ -254,10 +260,12 @@ fun ProfileEditorSheet(
                         )
                     }
                 }
+                }
             }
 
             // 3. Per-App DPI Override
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "sheet_dpi") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -295,10 +303,12 @@ fun ProfileEditorSheet(
                     valueRange = 160f..480f,
                     modifier = Modifier.testTag("dpi_slider"),
                 )
+                }
             }
 
             // 4. Switches
-            Surface(
+            item(key = "sheet_switches") {
+                Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -348,17 +358,22 @@ fun ProfileEditorSheet(
                         }
                     }
                 }
+                }
             }
 
             // 5. ADB Script Preview
-            AdbCommandCopyBox(
-                title = "对应 ADB 手动命令脚本（无 Shizuku 时亦可复制执行）",
-                command = adbScript,
-                onCopy = { onCopyAdbScript(adbScript) },
-            )
+            item(key = "sheet_adb_script") {
+                AdbCommandCopyBox(
+                    title = "对应 ADB 手动命令脚本（无 Shizuku 时亦可复制执行）",
+                    command = adbScript,
+                    onCopy = { onCopyAdbScript(adbScript) },
+                )
+            }
 
             // 6. Action Buttons
-            Row(
+            item(key = "sheet_actions") {
+                Column {
+                    Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -401,7 +416,9 @@ fun ProfileEditorSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+            }
         }
     }
 }
